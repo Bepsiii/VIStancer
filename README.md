@@ -10,7 +10,7 @@
 ## Requirements
 
 - **Game Build:** VISE build profile `1.0.2.1`
-- **Runner:** [VODKA](https://github.com/skuza) (primary target) or any Windows x64 runner hosting VISE
+- **Runner:** Works with **VODKA** or **any Windows x64 / Linux Proton runner** running VISE `0.9.7+` (all runner-specific helpers such as `SDL3.dll` and `ViceHook.dll` are probed dynamically at runtime with clean fallbacks)
 - **Script Extender:** **VI Script Extender (VISE) `0.9.7` or newer** (ABI `1.4`+)
   - `enable_overlay = true` must be set in your runner's `vise.ini` (enabled by default in VISE `0.9.7+`)
 - **OS:** Windows 10 / 11 (64-bit)

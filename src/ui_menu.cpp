@@ -104,10 +104,15 @@ static void draw_txt(
     float r, float g, float b, float a,
     int32_t align = VISE_TEXT_ALIGN_LEFT)
 {
+    if (!text || !*text) return;
+    vise_str_view_t s = sv(text);
     if (has_px_text(d)) {
-        d->draw_text_px(d->ctx, x, y, sv(text), px, weight, r, g, b, a, align);
+        // Subtle 1px drop-shadow makes text noticeably stronger and crisper over bright sky/HDR
+        d->draw_text_px(d->ctx, x + 1.0f, y + 1.2f, s, px, weight, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
+        d->draw_text_px(d->ctx, x, y, s, px, weight, r, g, b, a, align);
     } else if (d && d->draw_text) {
-        d->draw_text(d->ctx, x, y, sv(text), px / 16.0f, r, g, b, a, align);
+        d->draw_text(d->ctx, x + 1.0f, y + 1.2f, s, px / 16.0f, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
+        d->draw_text(d->ctx, x, y, s, px / 16.0f, r, g, b, a, align);
     }
 }
 
@@ -120,10 +125,14 @@ static void draw_txt(
     float r, float g, float b, float a,
     int32_t align = VISE_TEXT_ALIGN_LEFT)
 {
+    if (text.empty()) return;
+    vise_str_view_t s = sv(text);
     if (has_px_text(d)) {
-        d->draw_text_px(d->ctx, x, y, sv(text), px, weight, r, g, b, a, align);
+        d->draw_text_px(d->ctx, x + 1.0f, y + 1.2f, s, px, weight, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
+        d->draw_text_px(d->ctx, x, y, s, px, weight, r, g, b, a, align);
     } else if (d && d->draw_text) {
-        d->draw_text(d->ctx, x, y, sv(text), px / 16.0f, r, g, b, a, align);
+        d->draw_text(d->ctx, x + 1.0f, y + 1.2f, s, px / 16.0f, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
+        d->draw_text(d->ctx, x, y, s, px / 16.0f, r, g, b, a, align);
     }
 }
 
@@ -803,19 +812,19 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         }
         char toast_buf[160];
         std::snprintf(toast_buf, sizeof(toast_buf), "VISTANCER  |  %s", snap.toast_text.c_str());
-        draw_txt(d, tx + 16.0f * sc, ty + 9.0f * sc, toast_buf, 15.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.96f, 0.97f, 1.0f, alpha);
+        draw_txt(d, tx + 16.0f * sc, ty + 8.0f * sc, toast_buf, 15.5f * sc, VISE_TEXT_WEIGHT_BOLD, 0.98f, 0.99f, 1.0f, alpha);
     }
 
     if (!is_open_local) return;
 
-    // Panel geometry (top-left anchored, clean Vice-City dark obsidian glass)
+    // Panel geometry (top-left anchored, crisp dark obsidian glass)
     const float panel_x = 34.0f * sc;
     const float panel_y = 40.0f * sc;
-    const float panel_w = 486.0f * sc;
-    const float hdr_h   = 68.0f * sc;
-    const float tab_h   = 32.0f * sc;
-    const float row_h   = 36.0f * sc;
-    const float ftr_h   = 56.0f * sc;
+    const float panel_w = 500.0f * sc;
+    const float hdr_h   = 70.0f * sc;
+    const float tab_h   = 34.0f * sc;
+    const float row_h   = 37.0f * sc;
+    const float ftr_h   = 58.0f * sc;
     const int   max_vis = 12;
 
     static thread_local std::vector<RowDef> rows;
@@ -828,33 +837,33 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     int vis_rows = 0;
     if (tab_local == Tab::LiveInfo) {
         int wc = std::max(4, std::min(snap.wheel_count, 8));
-        body_h = (42.0f + wc * 44.0f + 78.0f) * sc;
+        body_h = (44.0f + wc * 46.0f + 82.0f) * sc;
     } else {
         vis_rows = std::min(total_rows, max_vis);
         body_h = (vis_rows * row_h) + 16.0f * sc;
     }
     const float panel_h = hdr_h + tab_h + body_h + ftr_h;
 
-    // Main panel background
-    d->draw_rect(d->ctx, panel_x, panel_y, panel_w, panel_h, 0.045f, 0.042f, 0.075f, 0.93f, 8.0f * sc);
+    // Main panel background (higher opacity so bright daylight sky never washes out text)
+    d->draw_rect(d->ctx, panel_x, panel_y, panel_w, panel_h, 0.030f, 0.028f, 0.052f, 0.97f, 8.0f * sc);
     if (d->draw_rect_outline) {
-        d->draw_rect_outline(d->ctx, panel_x, panel_y, panel_w, panel_h, 0.92f, 0.25f, 0.62f, 0.55f, 8.0f * sc, 1.5f * sc);
+        d->draw_rect_outline(d->ctx, panel_x, panel_y, panel_w, panel_h, 0.94f, 0.28f, 0.65f, 0.68f, 8.0f * sc, 1.5f * sc);
     }
 
     // Header gradient (Vice Magenta -> Deep Indigo)
     if (has_grad(d)) {
         d->draw_rect_gradient(d->ctx, panel_x, panel_y, panel_w, hdr_h,
-            0.78f, 0.12f, 0.48f, 0.94f,
-            0.12f, 0.42f, 0.68f, 0.94f,
+            0.78f, 0.12f, 0.48f, 0.97f,
+            0.12f, 0.42f, 0.68f, 0.97f,
             VISE_GRADIENT_HORIZONTAL);
     } else {
-        d->draw_rect(d->ctx, panel_x, panel_y, panel_w, hdr_h, 0.45f, 0.10f, 0.36f, 0.94f, 6.0f * sc);
+        d->draw_rect(d->ctx, panel_x, panel_y, panel_w, hdr_h, 0.45f, 0.10f, 0.36f, 0.97f, 6.0f * sc);
     }
     // Thin neon cyan accent line under header
-    d->draw_rect(d->ctx, panel_x, panel_y + hdr_h - 2.0f * sc, panel_w, 2.0f * sc, 0.22f, 0.94f, 0.98f, 0.95f, 0.0f);
+    d->draw_rect(d->ctx, panel_x, panel_y + hdr_h - 2.0f * sc, panel_w, 2.0f * sc, 0.22f, 0.94f, 0.98f, 0.98f, 0.0f);
 
-    draw_txt(d, panel_x + 16.0f * sc, panel_y + 11.0f * sc, "VISTANCER", 24.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 1.0f, 1.0f, 1.0f);
-    draw_txt(d, panel_x + 154.0f * sc, panel_y + 18.0f * sc, "by Bepsi", 13.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.96f, 1.0f, 0.92f);
+    draw_txt(d, panel_x + 16.0f * sc, panel_y + 10.0f * sc, "VISTANCER", 26.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 1.0f, 1.0f, 1.0f);
+    draw_txt(d, panel_x + 166.0f * sc, panel_y + 18.0f * sc, "by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.78f, 0.97f, 1.0f, 0.96f);
 
     char badge[128];
     if (!snap.bridge_ready) {
@@ -871,40 +880,39 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     } else {
         std::snprintf(badge, sizeof(badge), "ON FOOT (ENTER A VEHICLE)");
     }
-    draw_txt(d, panel_x + 16.0f * sc, panel_y + 42.0f * sc, badge, 13.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.92f, 0.96f, 1.0f, 0.92f);
+    draw_txt(d, panel_x + 16.0f * sc, panel_y + 43.0f * sc, badge, 13.5f * sc, VISE_TEXT_WEIGHT_BOLD, 0.96f, 0.98f, 1.0f, 0.98f);
     draw_txt(d, panel_x + panel_w - 14.0f * sc, panel_y + 16.0f * sc,
         snap.controls_locked ? "CTRL LOCKED" : "VISE 1.0.2.1",
-        12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD,
-        snap.controls_locked ? 0.30f : 0.85f,
-        snap.controls_locked ? 0.96f : 0.95f,
-        1.0f, 0.92f, VISE_TEXT_ALIGN_RIGHT);
+        13.0f * sc, VISE_TEXT_WEIGHT_BOLD,
+        snap.controls_locked ? 0.36f : 0.90f,
+        snap.controls_locked ? 0.98f : 0.96f,
+        1.0f, 0.98f, VISE_TEXT_ALIGN_RIGHT);
 
     // Tab bar
     static const char* kTabNames[5] = { "SUSPENSION", "WHEELS", "STANCE", "PRESETS", "LIVE INFO" };
     const float tab_y = panel_y + hdr_h;
     const float single_tw = panel_w / 5.0f;
-    d->draw_rect(d->ctx, panel_x, tab_y, panel_w, tab_h, 0.03f, 0.03f, 0.055f, 0.96f, 0.0f);
+    d->draw_rect(d->ctx, panel_x, tab_y, panel_w, tab_h, 0.024f, 0.024f, 0.045f, 0.98f, 0.0f);
     for (int i = 0; i < 5; ++i) {
         bool active = (i == static_cast<int>(tab_local));
         float tx = panel_x + i * single_tw;
         if (active) {
-            d->draw_rect(d->ctx, tx + 2.0f * sc, tab_y + 2.0f * sc, single_tw - 4.0f * sc, tab_h - 4.0f * sc, 0.16f, 0.12f, 0.28f, 0.95f, 4.0f * sc);
+            d->draw_rect(d->ctx, tx + 2.0f * sc, tab_y + 2.0f * sc, single_tw - 4.0f * sc, tab_h - 4.0f * sc, 0.18f, 0.13f, 0.32f, 0.98f, 4.0f * sc);
             d->draw_rect(d->ctx, tx + 6.0f * sc, tab_y + tab_h - 3.0f * sc, single_tw - 12.0f * sc, 2.5f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 1.0f * sc);
         }
-        draw_txt(d, tx + single_tw * 0.5f, tab_y + 8.0f * sc, kTabNames[i], 12.0f * sc,
-            active ? VISE_TEXT_WEIGHT_BOLD : VISE_TEXT_WEIGHT_REGULAR,
-            active ? 1.0f : 0.64f, active ? 1.0f : 0.68f, active ? 1.0f : 0.78f, 1.0f,
+        draw_txt(d, tx + single_tw * 0.5f, tab_y + 9.0f * sc, kTabNames[i], active ? 13.0f * sc : 12.5f * sc,
+            active ? VISE_TEXT_WEIGHT_BOLD : VISE_TEXT_WEIGHT_SEMIBOLD,
+            active ? 1.0f : 0.78f, active ? 1.0f : 0.81f, active ? 1.0f : 0.89f, 1.0f,
             VISE_TEXT_ALIGN_CENTER);
     }
 
     const float body_y = tab_y + tab_h + 8.0f * sc;
 
     if (tab_local == Tab::LiveInfo) {
-        draw_txt(d, panel_x + 16.0f * sc, body_y, "Status: " + snap.status_message, 13.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.30f, 0.94f, 0.88f, 1.0f);
-        float wy = body_y + 28.0f * sc;
+        draw_txt(d, panel_x + 16.0f * sc, body_y, "Status: " + snap.status_message, 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.34f, 0.96f, 0.90f, 1.0f);
+        float wy = body_y + 30.0f * sc;
         if (!snap.in_vehicle || snap.live_wheels.empty()) {
-            draw_txt(d, panel_x + 16.0f * sc, body_y + 30.0f * sc, "Get into any vehicle to inspect live CWheel & CSuspension telemetry.", 13.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.90f, 0.95f);
-            wy = body_y + 42.0f * sc + 4 * 44.0f * sc - 14.0f * sc;
+            draw_txt(d, panel_x + 16.0f * sc, body_y + 32.0f * sc, "Get into any vehicle to inspect live wheel & suspension telemetry.", 14.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.88f, 0.91f, 0.97f, 0.98f);
         } else {
             int lim = std::min(static_cast<int>(snap.live_wheels.size()), 8);
             for (int i = 0; i < lim; ++i) {
@@ -912,38 +920,38 @@ void UiMenu::render(const vise_draw_api_v1* d) {
                 const char* pos_tag = (!w.is_rear && !w.is_right) ? "FL" :
                                       (!w.is_rear &&  w.is_right) ? "FR" :
                                       ( w.is_rear && !w.is_right) ? "RL" : "RR";
-                d->draw_rect(d->ctx, panel_x + 12.0f * sc, wy, panel_w - 24.0f * sc, 38.0f * sc, 0.08f, 0.08f, 0.14f, 0.88f, 4.0f * sc);
+                d->draw_rect(d->ctx, panel_x + 12.0f * sc, wy, panel_w - 24.0f * sc, 40.0f * sc, 0.068f, 0.068f, 0.120f, 0.94f, 4.0f * sc);
                 char line1[128];
                 std::snprintf(line1, sizeof(line1), "W%d [%s]  Rad:%.3fm  Rim:%.3fm  W:%.3fm  Cmb:%+.1fdeg",
                     w.index, pos_tag, w.tyre_radius, w.rim_radius, w.vis_width, w.camber_rad * kRadToDeg);
-                draw_txt(d, panel_x + 20.0f * sc, wy + 4.0f * sc, line1, 12.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.96f, 0.97f, 1.0f, 1.0f);
+                draw_txt(d, panel_x + 20.0f * sc, wy + 4.0f * sc, line1, 13.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.98f, 0.99f, 1.0f, 1.0f);
 
                 char line2[128];
                 std::snprintf(line2, sizeof(line2), "H:%+.3fm  Air:%+.3fm  Trk:%+.3fm  Comp:%.2f  Dmp:%.2fx",
                     w.susp_height, w.hydraulic_raise, w.track_offset, w.live_compression, w.damping_scale);
-                draw_txt(d, panel_x + 20.0f * sc, wy + 20.0f * sc, line2, 11.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.65f, 0.86f, 0.96f, 0.95f);
+                draw_txt(d, panel_x + 20.0f * sc, wy + 21.0f * sc, line2, 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.90f, 0.98f, 0.98f);
 
                 // Live compression mini-bar on right side
                 float bx = panel_x + panel_w - 88.0f * sc;
-                float by = wy + 13.0f * sc;
+                float by = wy + 14.0f * sc;
                 float bw = 66.0f * sc;
                 float bh = 10.0f * sc;
-                d->draw_rect(d->ctx, bx, by, bw, bh, 0.14f, 0.14f, 0.22f, 0.95f, 3.0f * sc);
+                d->draw_rect(d->ctx, bx, by, bw, bh, 0.14f, 0.14f, 0.22f, 0.98f, 3.0f * sc);
                 float comp_norm = clampf(w.live_compression, 0.0f, 1.0f);
                 if (comp_norm > 0.01f) {
-                    d->draw_rect(d->ctx, bx, by, bw * comp_norm, bh, 0.22f, 0.92f, 0.78f, 0.95f, 3.0f * sc);
+                    d->draw_rect(d->ctx, bx, by, bw * comp_norm, bh, 0.22f, 0.94f, 0.80f, 0.98f, 3.0f * sc);
                 }
-                wy += 44.0f * sc;
+                wy += 46.0f * sc;
             }
         }
 
         // Credits & Non-Affiliation Disclaimer card
-        const float cred_y = panel_y + panel_h - ftr_h - 72.0f * sc;
-        d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 64.0f * sc, 0.075f, 0.055f, 0.125f, 0.92f, 5.0f * sc);
-        d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.5f * sc, 64.0f * sc, 0.98f, 0.28f, 0.65f, 0.95f, 2.0f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.0  -  Created by Bepsi", 13.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.98f, 0.96f, 1.0f, 1.0f);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 26.0f * sc, "Disclaimer: Independent GTA VI mod by Bepsi.", 11.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.84f, 0.94f, 0.95f);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 42.0f * sc, "Not affiliated with or endorsed by the original VStancer team.", 11.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.84f, 0.94f, 0.95f);
+        const float cred_y = panel_y + panel_h - ftr_h - 76.0f * sc;
+        d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 68.0f * sc, 0.068f, 0.048f, 0.115f, 0.96f, 5.0f * sc);
+        d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.5f * sc, 68.0f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 2.0f * sc);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.0  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 27.0f * sc, "Disclaimer: Independent GTA VI mod by Bepsi.", 12.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 44.0f * sc, "Not affiliated with or endorsed by the original VStancer team.", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
     } else {
         // Compute scroll window
         int scroll = 0;
@@ -964,23 +972,26 @@ void UiMenu::render(const vise_draw_api_v1* d) {
             float rw = panel_w - 20.0f * sc;
 
             if (selected) {
-                d->draw_rect(d->ctx, rx, ry, rw, row_h - 3.0f * sc, 0.16f, 0.12f, 0.28f, 0.95f, 5.0f * sc);
+                d->draw_rect(d->ctx, rx, ry, rw, row_h - 3.0f * sc, 0.18f, 0.13f, 0.32f, 0.97f, 5.0f * sc);
                 d->draw_rect(d->ctx, rx, ry + 3.0f * sc, 3.5f * sc, row_h - 9.0f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 2.0f * sc);
             } else if ((vi % 2) == 1) {
-                d->draw_rect(d->ctx, rx, ry, rw, row_h - 3.0f * sc, 0.065f, 0.062f, 0.105f, 0.55f, 4.0f * sc);
+                d->draw_rect(d->ctx, rx, ry, rw, row_h - 3.0f * sc, 0.068f, 0.065f, 0.112f, 0.86f, 4.0f * sc);
+            } else {
+                d->draw_rect(d->ctx, rx, ry, rw, row_h - 3.0f * sc, 0.045f, 0.043f, 0.078f, 0.82f, 4.0f * sc);
             }
 
-            draw_txt(d, rx + 12.0f * sc, ry + 8.0f * sc, r.label, 14.0f * sc,
-                selected ? VISE_TEXT_WEIGHT_SEMIBOLD : VISE_TEXT_WEIGHT_REGULAR,
-                selected ? 1.0f : 0.86f, selected ? 1.0f : 0.88f, selected ? 1.0f : 0.94f, 1.0f);
+            draw_txt(d, rx + 12.0f * sc, ry + 8.0f * sc, r.label,
+                selected ? 15.5f * sc : 15.0f * sc,
+                selected ? VISE_TEXT_WEIGHT_BOLD : VISE_TEXT_WEIGHT_SEMIBOLD,
+                selected ? 1.0f : 0.94f, selected ? 1.0f : 0.95f, selected ? 1.0f : 0.98f, 1.0f);
 
             if (r.kind == RowDef::Kind::Slider) {
                 // Draw slider track + fill
                 float bar_w = 112.0f * sc;
-                float bar_h = 6.0f * sc;
-                float bar_x = rx + rw - bar_w - 118.0f * sc;
+                float bar_h = 6.5f * sc;
+                float bar_x = rx + rw - bar_w - 122.0f * sc;
                 float bar_y = ry + (row_h - 3.0f * sc - bar_h) * 0.5f;
-                d->draw_rect(d->ctx, bar_x, bar_y, bar_w, bar_h, 0.14f, 0.14f, 0.22f, 0.95f, 3.0f * sc);
+                d->draw_rect(d->ctx, bar_x, bar_y, bar_w, bar_h, 0.15f, 0.15f, 0.24f, 0.98f, 3.0f * sc);
 
                 float norm = (r.hi > r.lo) ? clampf((r.val - r.lo) / (r.hi - r.lo), 0.0f, 1.0f) : 0.0f;
                 float def_norm = (r.hi > r.lo) ? clampf((r.def_val - r.lo) / (r.hi - r.lo), 0.0f, 1.0f) : 0.0f;
@@ -988,52 +999,52 @@ void UiMenu::render(const vise_draw_api_v1* d) {
                 float fill_x1 = bar_x + std::max(norm, def_norm) * bar_w;
                 if (fill_x1 - fill_x0 > 1.0f) {
                     d->draw_rect(d->ctx, fill_x0, bar_y, fill_x1 - fill_x0, bar_h,
-                        selected ? 0.24f : 0.20f, selected ? 0.94f : 0.72f, selected ? 0.98f : 0.84f, 0.95f, 3.0f * sc);
+                        selected ? 0.24f : 0.22f, selected ? 0.96f : 0.80f, selected ? 1.0f : 0.92f, 0.98f, 3.0f * sc);
                 }
                 // Knob
-                float kx = bar_x + norm * bar_w - 3.0f * sc;
-                d->draw_rect(d->ctx, kx, bar_y - 3.0f * sc, 6.0f * sc, bar_h + 6.0f * sc,
-                    selected ? 0.98f : 0.85f, selected ? 0.30f : 0.85f, selected ? 0.68f : 0.92f, 1.0f, 2.0f * sc);
+                float kx = bar_x + norm * bar_w - 3.5f * sc;
+                d->draw_rect(d->ctx, kx, bar_y - 3.0f * sc, 7.0f * sc, bar_h + 6.0f * sc,
+                    selected ? 1.0f : 0.92f, selected ? 0.34f : 0.92f, selected ? 0.72f : 0.96f, 1.0f, 2.0f * sc);
 
-                // Value text
-                draw_txt(d, rx + rw - 10.0f * sc, ry + 8.0f * sc, r.val_text, 13.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD,
-                    selected ? 0.32f : 0.74f, selected ? 0.96f : 0.84f, selected ? 1.0f : 0.92f, 1.0f,
+                // Value text (bold & high-contrast)
+                draw_txt(d, rx + rw - 10.0f * sc, ry + 8.5f * sc, r.val_text, 14.0f * sc, VISE_TEXT_WEIGHT_BOLD,
+                    selected ? 0.36f : 0.88f, selected ? 0.98f : 0.93f, selected ? 1.0f : 0.98f, 1.0f,
                     VISE_TEXT_ALIGN_RIGHT);
             } else if (r.kind == RowDef::Kind::Toggle) {
-                float pill_w = 56.0f * sc;
-                float pill_h = 20.0f * sc;
+                float pill_w = 58.0f * sc;
+                float pill_h = 22.0f * sc;
                 float px = rx + rw - pill_w - 10.0f * sc;
                 float py = ry + (row_h - 3.0f * sc - pill_h) * 0.5f;
                 if (r.toggle_val) {
-                    d->draw_rect(d->ctx, px, py, pill_w, pill_h, 0.12f, 0.68f, 0.54f, 0.95f, 10.0f * sc);
+                    d->draw_rect(d->ctx, px, py, pill_w, pill_h, 0.12f, 0.72f, 0.56f, 0.98f, 10.0f * sc);
                 } else {
-                    d->draw_rect(d->ctx, px, py, pill_w, pill_h, 0.22f, 0.18f, 0.28f, 0.95f, 10.0f * sc);
+                    d->draw_rect(d->ctx, px, py, pill_w, pill_h, 0.22f, 0.18f, 0.30f, 0.98f, 10.0f * sc);
                 }
-                draw_txt(d, px + pill_w * 0.5f, py + 3.0f * sc, r.toggle_val ? "ON" : "OFF", 12.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 1.0f, 1.0f, 1.0f, VISE_TEXT_ALIGN_CENTER);
+                draw_txt(d, px + pill_w * 0.5f, py + 3.5f * sc, r.toggle_val ? "ON" : "OFF", 13.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 1.0f, 1.0f, 1.0f, VISE_TEXT_ALIGN_CENTER);
             } else {
-                draw_txt(d, rx + rw - 12.0f * sc, ry + 8.0f * sc, r.val_text, 12.5f * sc, VISE_TEXT_WEIGHT_BOLD,
-                    selected ? 0.98f : 0.62f, selected ? 0.34f : 0.72f, selected ? 0.68f : 0.84f, 1.0f,
+                draw_txt(d, rx + rw - 12.0f * sc, ry + 8.5f * sc, r.val_text, 13.5f * sc, VISE_TEXT_WEIGHT_BOLD,
+                    selected ? 1.0f : 0.76f, selected ? 0.38f : 0.84f, selected ? 0.74f : 0.94f, 1.0f,
                     VISE_TEXT_ALIGN_RIGHT);
             }
         }
 
         // Description line inside footer
         const float ftr_y = panel_y + panel_h - ftr_h;
-        d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.03f, 0.028f, 0.055f, 0.96f, 0.0f);
-        d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.30f, 0.32f, 0.50f, 0.65f, 0.0f);
-        draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, active_desc, 12.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.88f, 0.90f, 0.96f, 0.95f);
-        draw_txt(d, panel_x + 14.0f * sc, ftr_y + 30.0f * sc,
+        d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.024f, 0.022f, 0.045f, 0.98f, 0.0f);
+        d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.34f, 0.36f, 0.56f, 0.80f, 0.0f);
+        draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, active_desc, 13.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.95f, 0.96f, 1.0f, 0.98f);
+        draw_txt(d, panel_x + 14.0f * sc, ftr_y + 32.0f * sc,
             "Q/E or LB/RB Tabs | Arrows/D-Pad Edit | R/X Reset | R-Stick Orbit | F6 Close",
-            11.0f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.55f, 0.72f, 0.84f, 0.92f);
+            12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.86f, 0.96f, 0.96f);
         return;
     }
 
     // Footer for LiveInfo tab
     const float ftr_y = panel_y + panel_h - ftr_h;
-    d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.03f, 0.028f, 0.055f, 0.96f, 0.0f);
-    d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.30f, 0.32f, 0.50f, 0.65f, 0.0f);
-    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, "VIStancer by Bepsi | Real-time GTA VI 1.0.2.1 wheel telemetry", 12.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.88f, 0.90f, 0.96f, 0.95f);
-    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 30.0f * sc, "Q/E or LB/RB Tabs | R/X Reset | Right Stick/Mouse Orbit | F6 Close", 11.5f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.55f, 0.72f, 0.84f, 0.92f);
+    d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.024f, 0.022f, 0.045f, 0.98f, 0.0f);
+    d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.34f, 0.36f, 0.56f, 0.80f, 0.0f);
+    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, "VIStancer by Bepsi  |  Real-time wheel & suspension telemetry", 13.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.95f, 0.96f, 1.0f, 0.98f);
+    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 32.0f * sc, "Q/E or LB/RB Tabs | R/X Reset | Right Stick/Mouse Orbit | F6 Close", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.86f, 0.96f, 0.96f);
 }
 
 } // namespace vstancer
