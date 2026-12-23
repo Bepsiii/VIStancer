@@ -5,9 +5,11 @@
 #include "stance_types.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -20,33 +22,37 @@ struct VehicleStockSnapshot {
     std::vector<gta6::RawWheelState>  wheels;
 };
 
+// Zero-heap-allocation snapshot copied once per open HUD frame
 struct UiTelemetrySnapshot {
-    bool                              bridge_ready       = false;
-    bool                              in_vehicle         = false;
-    uint32_t                          model_hash         = 0;
-    std::string                       plate;
-    int                               wheel_count        = 0;
-    int                               front_count        = 0;
-    int                               rear_count         = 0;
-    bool                              has_car_preset     = false;
-    bool                              has_model_preset   = false;
-    bool                              auto_apply_cars    = true;
-    bool                              auto_apply_models  = true;
-    bool                              lock_sidewall      = true;
-    bool                              lock_controls      = true;
-    bool                              controls_locked    = false;
-    std::string                       status_message;
-    double                            toast_timer_s      = 0.0;
-    std::string                       toast_text;
-    VehicleTuning                     tuning{};
-    std::vector<gta6::RawWheelState>  live_wheels;
-    std::vector<gta6::RawWheelState>  stock_wheels;
-    bool                              custom_slot_used[5] = { false, false, false, false, false };
+    bool                 bridge_ready       = false;
+    bool                 in_vehicle         = false;
+    uint32_t             model_hash         = 0;
+    char                 plate[16]{};
+    int                  wheel_count        = 0;
+    int                  front_count        = 0;
+    int                  rear_count         = 0;
+    bool                 has_car_preset     = false;
+    bool                 has_model_preset   = false;
+    bool                 auto_apply_cars    = true;
+    bool                 auto_apply_models  = true;
+    bool                 lock_sidewall      = true;
+    bool                 lock_controls      = true;
+    bool                 controls_locked    = false;
+    char                 status_message[96]{};
+    double               toast_timer_s      = 0.0;
+    char                 toast_text[160]{};
+    VehicleTuning        tuning{};
+    gta6::RawWheelState  live_wheels[16]{};
+    int                  live_wheel_count   = 0;
+    gta6::RawWheelState  stock_wheels[16]{};
+    int                  stock_wheel_count  = 0;
+    bool                 custom_slot_used[5] = { false, false, false, false, false };
 };
 
 class StanceEngine {
 public:
     StanceEngine() = default;
+    ~StanceEngine();
 
     bool init(const vise_host_api_v1* host, const std::string& plugin_dir);
     void shutdown();
@@ -75,7 +81,7 @@ public:
     void set_auto_apply_models(bool enabled);
     void set_lock_sidewall(bool enabled);
     void set_lock_controls(bool enabled);
-    bool lock_controls() const;
+    bool lock_controls() const noexcept { return lock_controls_atomic_.load(std::memory_order_relaxed); }
     void set_game_controls_locked(bool locked);
     void show_toast(const std::string& msg, double duration_s = 2.6);
 
@@ -97,9 +103,14 @@ private:
 
     void apply_tuning_live(void* veh_ptr, void* wheel_mgr, const VehicleStockSnapshot& stock, const VehicleTuning& t, bool refresh_visuals);
     void load_config_ini();
-    void save_config_ini();
+    void save_config_ini(bool async = true);
     void load_presets_ini();
-    void save_presets_ini();
+    void save_presets_ini(bool async = true);
+    void start_io_thread();
+    void stop_io_thread();
+    void enqueue_file_write(std::string path, std::string content);
+    void io_thread_main();
+    void update_auto_apply_flag_locked();
 
     void log(vise_log_level_t lvl, const std::string& msg) const;
 
@@ -129,16 +140,35 @@ private:
     void*    fn_xinput_get_suppress_    = nullptr;
     void*    fn_vh_block_game_input_    = nullptr;
 
-    // Control lock ownership state (only modified on script tick / shutdown)
+    // Control lock & fast-path atomic state (zero-mutex reads on hot tick/HUD paths)
     std::atomic<bool> controls_locked_{ false };
     std::atomic<bool> has_active_toast_{ false };
     std::atomic<bool> menu_open_hint_{ false };
     std::atomic<bool> in_vehicle_atomic_{ false };
+    std::atomic<bool> lock_controls_atomic_{ true };
+    std::atomic<bool> has_car_presets_to_apply_{ false };
     bool              we_set_menu_open_       = false;
     bool              we_set_input_capture_   = false;
     bool              we_set_xinput_suppress_ = false;
 
+    // Cached last on-foot scanned vehicle to avoid redundant native/memory reads
+    uint64_t          last_foot_veh_lo_       = 0;
+    uint64_t          last_foot_veh_hi_       = 0;
+    void*             last_foot_veh_ptr_      = nullptr;
+
     mutable std::mutex mtx_;
+
+    // Async disk I/O worker (keeps std::ofstream completely off script & WndProc threads)
+    struct PendingWrite {
+        std::string path;
+        std::string content;
+    };
+    std::mutex              io_mtx_;
+    std::condition_variable io_cv_;
+    std::vector<PendingWrite> io_queue_;
+    bool                    io_stop_    = false;
+    bool                    io_started_ = false;
+    std::thread             io_thread_;
 
     // Config
     uint32_t toggle_vk_          = 0x75; // VK_F6

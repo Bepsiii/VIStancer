@@ -36,7 +36,7 @@ static std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
-static void write_axle_ini(std::ofstream& out, const char* prefix, const AxleTuning& a) {
+static void write_axle_ini(std::ostringstream& out, const char* prefix, const AxleTuning& a) {
     out << prefix << "ride_height_m="     << a.ride_height_m     << "\n";
     out << prefix << "air_ride_m="        << a.air_ride_m        << "\n";
     out << prefix << "travel_ext_m="      << a.travel_ext_m      << "\n";
@@ -89,6 +89,72 @@ void StanceEngine::log(vise_log_level_t lvl, const std::string& msg) const {
     }
 }
 
+StanceEngine::~StanceEngine() {
+    stop_io_thread();
+}
+
+void StanceEngine::start_io_thread() {
+    std::lock_guard<std::mutex> lk(io_mtx_);
+    if (io_started_ || io_stop_) return;
+    io_started_ = true;
+    io_thread_ = std::thread(&StanceEngine::io_thread_main, this);
+}
+
+void StanceEngine::stop_io_thread() {
+    {
+        std::lock_guard<std::mutex> lk(io_mtx_);
+        io_stop_ = true;
+    }
+    io_cv_.notify_all();
+    if (io_thread_.joinable()) {
+        io_thread_.join();
+    }
+}
+
+void StanceEngine::enqueue_file_write(std::string path, std::string content) {
+    start_io_thread();
+    {
+        std::lock_guard<std::mutex> lk(io_mtx_);
+        // Coalesce repeated writes to the same file path so only the latest state hits disk
+        bool updated = false;
+        for (auto& pw : io_queue_) {
+            if (pw.path == path) {
+                pw.content = std::move(content);
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) {
+            io_queue_.push_back(PendingWrite{ std::move(path), std::move(content) });
+        }
+    }
+    io_cv_.notify_one();
+}
+
+void StanceEngine::io_thread_main() {
+    for (;;) {
+        PendingWrite job{};
+        {
+            std::unique_lock<std::mutex> lk(io_mtx_);
+            io_cv_.wait(lk, [this] { return io_stop_ || !io_queue_.empty(); });
+            if (io_queue_.empty()) {
+                if (io_stop_) break;
+                continue;
+            }
+            job = std::move(io_queue_.front());
+            io_queue_.erase(io_queue_.begin());
+        }
+        std::ofstream out(job.path, std::ios::trunc);
+        if (out.is_open()) {
+            out.write(job.content.data(), static_cast<std::streamsize>(job.content.size()));
+        }
+    }
+}
+
+void StanceEngine::update_auto_apply_flag_locked() {
+    has_car_presets_to_apply_.store(auto_apply_cars_ && !car_presets_.empty(), std::memory_order_relaxed);
+}
+
 bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_dir) {
     host_ = host;
     plugin_dir_ = plugin_dir;
@@ -117,6 +183,11 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
 
     load_config_ini();
     load_presets_ini();
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        lock_controls_atomic_.store(lock_controls_, std::memory_order_relaxed);
+        update_auto_apply_flag_locked();
+    }
 
     // Verify target image (GTA VI 1.0.2.1)
     if (host_ && host_->target_image) {
@@ -154,8 +225,9 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
 
 void StanceEngine::shutdown() {
     set_game_controls_locked(false);
-    save_config_ini();
-    save_presets_ini();
+    save_config_ini(false);
+    save_presets_ini(false);
+    stop_io_thread();
     std::lock_guard<std::mutex> lk(mtx_);
     stock_by_veh_.clear();
     tuning_by_veh_.clear();
@@ -215,8 +287,21 @@ bool StanceEngine::call_native_get_veh(uint64_t ped_lo, uint64_t ped_hi, bool in
 }
 
 void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_hi) {
+    if (!has_car_presets_to_apply_.load(std::memory_order_relaxed)) return;
+
     uint64_t veh_lo = 0, veh_hi = 0;
-    if (!call_native_get_veh(ped_lo, ped_hi, true, veh_lo, veh_hi)) return;
+    if (!call_native_get_veh(ped_lo, ped_hi, true, veh_lo, veh_hi)) {
+        last_foot_veh_lo_ = 0;
+        last_foot_veh_hi_ = 0;
+        last_foot_veh_ptr_ = nullptr;
+        return;
+    }
+
+    // Fast path: if the player's last vehicle handle hasn't changed since we already checked it,
+    // skip all entity, model, plate, and wheel memory reads completely!
+    if (veh_lo == last_foot_veh_lo_ && veh_hi == last_foot_veh_hi_ && last_foot_veh_ptr_ != nullptr) {
+        return;
+    }
 
     bool exists = false, is_veh = false;
     if (!call_native_h_to_b(h_does_entity_exist_, veh_lo, veh_hi, exists) || !exists) return;
@@ -226,6 +311,17 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
     void* veh_ptr   = gta6::seh_resolve_vehicle(game_, veh_lo, veh_hi);
     void* wheel_mgr = veh_ptr ? gta6::seh_get_wheel_manager(game_, veh_ptr) : nullptr;
     if (!veh_ptr || !wheel_mgr) return;
+
+    // Cache this handle/pointer pair so we don't re-scan this same parked car every second
+    last_foot_veh_lo_  = veh_lo;
+    last_foot_veh_hi_  = veh_hi;
+    last_foot_veh_ptr_ = veh_ptr;
+
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (!auto_apply_cars_ || car_presets_.empty()) return;
+        if (stock_by_veh_.find(veh_ptr) != stock_by_veh_.end()) return;
+    }
 
     uint32_t model_hash = 0;
     call_native_h_to_u32(h_get_entity_model_, veh_lo, veh_hi, model_hash);
@@ -237,42 +333,34 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
     std::string key = make_car_key(model_hash, plate);
     if (key.empty()) return;
 
-    gta6::RawWheelState raw_wheels[16]{};
-    int wheel_count = gta6::seh_read_wheels(game_, wheel_mgr, raw_wheels, 16);
-    if (wheel_count <= 0) return;
-
-    VehicleStockSnapshot stock_copy{};
-    VehicleTuning tuning_copy{};
-    bool should_apply = false;
-
+    VehicleTuning matched_tuning{};
     {
         std::lock_guard<std::mutex> lk(mtx_);
         if (!auto_apply_cars_) return;
         auto it_cp = car_presets_.find(key);
         if (it_cp == car_presets_.end()) return;
-
-        auto it_stock = stock_by_veh_.find(veh_ptr);
-        if (it_stock == stock_by_veh_.end() ||
-            it_stock->second.model_hash != model_hash ||
-            it_stock->second.plate != plate ||
-            static_cast<int>(it_stock->second.wheels.size()) != wheel_count) {
-            VehicleStockSnapshot snap{};
-            snap.vehicle_ptr = veh_ptr;
-            snap.model_hash  = model_hash;
-            snap.plate       = plate;
-            snap.wheels.assign(raw_wheels, raw_wheels + wheel_count);
-            stock_by_veh_[veh_ptr]  = snap;
-            tuning_by_veh_[veh_ptr] = it_cp->second;
-            stock_copy   = snap;
-            tuning_copy  = it_cp->second;
-            should_apply = true;
-        }
+        matched_tuning = it_cp->second;
     }
 
-    if (should_apply) {
-        call_native_allow_clearance(veh_lo, veh_hi);
-        apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, true);
+    gta6::RawWheelState raw_wheels[16]{};
+    int wheel_count = gta6::seh_read_wheels(game_, wheel_mgr, raw_wheels, 16);
+    if (wheel_count <= 0) return;
+
+    VehicleStockSnapshot stock_copy{};
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        VehicleStockSnapshot snap{};
+        snap.vehicle_ptr = veh_ptr;
+        snap.model_hash  = model_hash;
+        snap.plate       = plate;
+        snap.wheels.assign(raw_wheels, raw_wheels + wheel_count);
+        stock_by_veh_[veh_ptr]  = snap;
+        tuning_by_veh_[veh_ptr] = matched_tuning;
+        stock_copy = snap;
     }
+
+    call_native_allow_clearance(veh_lo, veh_hi);
+    apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, matched_tuning, true);
 }
 
 bool StanceEngine::call_native_h_to_b(uint64_t hash, uint64_t lo, uint64_t hi, bool& out_val) {
@@ -686,10 +774,12 @@ void StanceEngine::on_tick(double dt_seconds) {
         }
         // Periodically check player's last/personal vehicle while on foot so saved cars
         // get their stance restored right away after loading a save or returning to them.
-        last_veh_scan_s_ += dt_seconds;
-        if (last_veh_scan_s_ >= 0.5 && (ped_lo != 0 || ped_hi != 0)) {
-            last_veh_scan_s_ = 0.0;
-            maybe_auto_apply_last_vehicle(ped_lo, ped_hi);
+        if (has_car_presets_to_apply_.load(std::memory_order_relaxed)) {
+            last_veh_scan_s_ += dt_seconds;
+            if (last_veh_scan_s_ >= 1.0 && (ped_lo != 0 || ped_hi != 0)) {
+                last_veh_scan_s_ = 0.0;
+                maybe_auto_apply_last_vehicle(ped_lo, ped_hi);
+            }
         }
         return;
     }
@@ -888,7 +978,7 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.bridge_ready      = game_.verified && natives_resolved_;
     snap.in_vehicle        = in_vehicle_;
     snap.model_hash        = cur_model_hash_;
-    snap.plate             = cur_plate_;
+    std::snprintf(snap.plate, sizeof(snap.plate), "%s", cur_plate_.c_str());
     snap.wheel_count       = static_cast<int>(live_wheels_.size());
     for (const auto& w : live_wheels_) {
         if (w.is_rear) ++snap.rear_count;
@@ -902,12 +992,14 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.lock_sidewall     = lock_sidewall_;
     snap.lock_controls     = lock_controls_;
     snap.controls_locked   = controls_locked_.load(std::memory_order_relaxed);
-    snap.status_message    = status_message_;
+    std::snprintf(snap.status_message, sizeof(snap.status_message), "%s", status_message_.c_str());
     snap.toast_timer_s     = toast_timer_s_;
-    snap.toast_text        = toast_text_;
+    std::snprintf(snap.toast_text, sizeof(snap.toast_text), "%s", toast_text_.c_str());
     snap.tuning            = cur_tuning_;
-    snap.live_wheels       = live_wheels_;
-    snap.stock_wheels      = cur_stock_wheels_;
+    snap.live_wheel_count  = std::min(static_cast<int>(live_wheels_.size()), 16);
+    for (int i = 0; i < snap.live_wheel_count; ++i) snap.live_wheels[i] = live_wheels_[i];
+    snap.stock_wheel_count = std::min(static_cast<int>(cur_stock_wheels_.size()), 16);
+    for (int i = 0; i < snap.stock_wheel_count; ++i) snap.stock_wheels[i] = cur_stock_wheels_[i];
     for (int i = 0; i < 5; ++i) snap.custom_slot_used[i] = custom_slot_used_[i];
     return snap;
 }
@@ -986,6 +1078,7 @@ void StanceEngine::save_car_preset() {
             return;
         }
         car_presets_[ck] = cur_tuning_;
+        update_auto_apply_flag_locked();
         toast_text_ = "Saved stance to THIS car [" + cur_plate_ + "]";
         toast_timer_s_ = 2.6;
         has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1003,6 +1096,7 @@ void StanceEngine::delete_car_preset() {
             has_active_toast_.store(true, std::memory_order_relaxed);
             return;
         }
+        update_auto_apply_flag_locked();
         toast_text_ = "Deleted saved preset for car [" + cur_plate_ + "]";
         toast_timer_s_ = 2.4;
         has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1079,6 +1173,7 @@ void StanceEngine::set_auto_apply_cars(bool enabled) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         auto_apply_cars_ = enabled;
+        update_auto_apply_flag_locked();
     }
     save_config_ini();
 }
@@ -1103,16 +1198,12 @@ void StanceEngine::set_lock_controls(bool enabled) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         lock_controls_ = enabled;
+        lock_controls_atomic_.store(enabled, std::memory_order_relaxed);
         toast_text_ = enabled ? "Game controls LOCKED while menu is open" : "Game controls UNLOCKED while menu is open";
         toast_timer_s_ = 2.0;
         has_active_toast_.store(true, std::memory_order_relaxed);
     }
     save_config_ini();
-}
-
-bool StanceEngine::lock_controls() const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    return lock_controls_;
 }
 
 void StanceEngine::show_toast(const std::string& msg, double duration_s) {
@@ -1125,7 +1216,7 @@ void StanceEngine::show_toast(const std::string& msg, double duration_s) {
 void StanceEngine::load_config_ini() {
     std::ifstream in(config_path_);
     if (!in.is_open()) {
-        save_config_ini();
+        save_config_ini(false);
         return;
     }
     std::string line;
@@ -1151,20 +1242,33 @@ void StanceEngine::load_config_ini() {
     }
 }
 
-void StanceEngine::save_config_ini() {
-    std::ofstream out(config_path_, std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# VIStancer by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
-    out << "# Independent mod - not affiliated with the original VStancer team.\n";
-    out << "[vistancer]\n";
-    out << "# Virtual-Key code to toggle menu (0x75 = F6, 0x76 = F7, 0x78 = F9)\n";
-    char hexvk[16];
-    std::snprintf(hexvk, sizeof(hexvk), "0x%02X", toggle_vk_);
-    out << "toggle_vk = " << hexvk << "\n";
-    out << "auto_apply_cars = " << (auto_apply_cars_ ? "true" : "false") << "\n";
-    out << "auto_apply_models = " << (auto_apply_models_ ? "true" : "false") << "\n";
-    out << "lock_sidewall = " << (lock_sidewall_ ? "true" : "false") << "\n";
-    out << "lock_controls = " << (lock_controls_ ? "true" : "false") << "\n";
+void StanceEngine::save_config_ini(bool async) {
+    std::ostringstream out;
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        path = config_path_;
+        out << "# VIStancer by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# Independent mod - not affiliated with the original VStancer team.\n";
+        out << "[vistancer]\n";
+        out << "# Virtual-Key code to toggle menu (0x75 = F6, 0x76 = F7, 0x78 = F9)\n";
+        char hexvk[16];
+        std::snprintf(hexvk, sizeof(hexvk), "0x%02X", toggle_vk_);
+        out << "toggle_vk = " << hexvk << "\n";
+        out << "auto_apply_cars = " << (auto_apply_cars_ ? "true" : "false") << "\n";
+        out << "auto_apply_models = " << (auto_apply_models_ ? "true" : "false") << "\n";
+        out << "lock_sidewall = " << (lock_sidewall_ ? "true" : "false") << "\n";
+        out << "lock_controls = " << (lock_controls_ ? "true" : "false") << "\n";
+    }
+    if (async) {
+        enqueue_file_write(std::move(path), out.str());
+    } else {
+        std::ofstream f(path, std::ios::trunc);
+        if (f.is_open()) {
+            std::string s = out.str();
+            f.write(s.data(), static_cast<std::streamsize>(s.size()));
+        }
+    }
 }
 
 void StanceEngine::load_presets_ini() {
@@ -1231,37 +1335,49 @@ void StanceEngine::load_presets_ini() {
     commit();
 }
 
-void StanceEngine::save_presets_ini() {
-    std::lock_guard<std::mutex> lk(mtx_);
-    std::ofstream out(presets_path_, std::ios::trunc);
-    if (!out.is_open()) return;
-    out << "# VIStancer by Bepsi - Saved Presets\n\n";
+void StanceEngine::save_presets_ini(bool async) {
+    std::ostringstream out;
+    std::string path;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        path = presets_path_;
+        out << "# VIStancer by Bepsi - Saved Presets\n\n";
 
-    for (int i = 0; i < 5; ++i) {
-        if (!custom_slot_used_[i]) continue;
-        out << "[slot:" << (i + 1) << "]\n";
-        out << "sync_axles=" << (custom_slots_[i].sync_axles ? 1 : 0) << "\n";
-        write_axle_ini(out, "front.", custom_slots_[i].front);
-        write_axle_ini(out, "rear.",  custom_slots_[i].rear);
-        out << "\n";
+        for (int i = 0; i < 5; ++i) {
+            if (!custom_slot_used_[i]) continue;
+            out << "[slot:" << (i + 1) << "]\n";
+            out << "sync_axles=" << (custom_slots_[i].sync_axles ? 1 : 0) << "\n";
+            write_axle_ini(out, "front.", custom_slots_[i].front);
+            write_axle_ini(out, "rear.",  custom_slots_[i].rear);
+            out << "\n";
+        }
+
+        for (const auto& kv : car_presets_) {
+            out << "[car:" << kv.first << "]\n";
+            out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
+            write_axle_ini(out, "front.", kv.second.front);
+            write_axle_ini(out, "rear.",  kv.second.rear);
+            out << "\n";
+        }
+
+        for (const auto& kv : model_presets_) {
+            char hdr[32];
+            std::snprintf(hdr, sizeof(hdr), "[model:%08X]\n", kv.first);
+            out << hdr;
+            out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
+            write_axle_ini(out, "front.", kv.second.front);
+            write_axle_ini(out, "rear.",  kv.second.rear);
+            out << "\n";
+        }
     }
-
-    for (const auto& kv : car_presets_) {
-        out << "[car:" << kv.first << "]\n";
-        out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
-        write_axle_ini(out, "front.", kv.second.front);
-        write_axle_ini(out, "rear.",  kv.second.rear);
-        out << "\n";
-    }
-
-    for (const auto& kv : model_presets_) {
-        char hdr[32];
-        std::snprintf(hdr, sizeof(hdr), "[model:%08X]\n", kv.first);
-        out << hdr;
-        out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
-        write_axle_ini(out, "front.", kv.second.front);
-        write_axle_ini(out, "rear.",  kv.second.rear);
-        out << "\n";
+    if (async) {
+        enqueue_file_write(std::move(path), out.str());
+    } else {
+        std::ofstream f(path, std::ios::trunc);
+        if (f.is_open()) {
+            std::string s = out.str();
+            f.write(s.data(), static_cast<std::streamsize>(s.size()));
+        }
     }
 }
 

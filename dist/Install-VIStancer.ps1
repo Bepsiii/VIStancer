@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Magenta
-Write-Host "  VIStancer v1.0.1 Installer  |  Created by Bepsi" -ForegroundColor Cyan
+Write-Host "  VIStancer v1.0.2 Installer  |  Created by Bepsi" -ForegroundColor Cyan
 Write-Host "  GTA VI 1.0.2.1 / VI Script Extender (VISE) / VODKA" -ForegroundColor Gray
 Write-Host "  Disclaimer: Independent mod, not affiliated with VStancer" -ForegroundColor DarkGray
 Write-Host "============================================================" -ForegroundColor Magenta

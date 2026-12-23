@@ -69,9 +69,10 @@ static void VISE_CALL cb_tick(void* user, double dt_seconds) {
         return;
     }
     if (st->tick_count == 60) {
+        st->menu->start_pad_thread();
         if (st->host && st->host->log) {
             st->host->log(st->host->ctx, VISE_LOG_INFO,
-                sv("[VIStancer] World settled; live vehicle & input loop active"));
+                sv("[VIStancer] World settled; live vehicle & async input loop active"));
         }
     }
 
@@ -137,7 +138,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     info->abi_major = VISE_ABI_MAJOR;
     info->abi_minor = host->abi_minor;
     info->name      = sv("VIStancer");
-    info->version   = sv("1.0.1");
+    info->version   = sv("1.0.2");
     info->author    = sv("Bepsi");
 
     auto* st = new PluginState();
@@ -167,7 +168,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
     if (host->log) {
         host->log(host->ctx, VISE_LOG_INFO,
-            sv("[VIStancer] Loaded v1.0.1 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
+            sv("[VIStancer] Loaded v1.0.2 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
     }
     return VISE_OK;
 }
@@ -188,6 +189,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
         }
     }
 
+    if (st->menu)   st->menu->shutdown();
     if (st->engine) st->engine->shutdown();
     delete st;
 }

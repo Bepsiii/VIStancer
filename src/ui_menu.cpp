@@ -4,12 +4,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <vector>
 
 namespace vstancer {
 
@@ -43,9 +43,6 @@ constexpr uint16_t kPadX      = 0x4000;
 
 static inline vise_str_view_t sv(const char* s) {
     return vise_str_view_t{ s, s ? std::strlen(s) : 0 };
-}
-static inline vise_str_view_t sv(const std::string& s) {
-    return vise_str_view_t{ s.data(), s.size() };
 }
 static inline float clampf(float v, float lo, float hi) {
     if (!std::isfinite(v)) return lo;
@@ -116,26 +113,6 @@ static void draw_txt(
     }
 }
 
-static void draw_txt(
-    const vise_draw_api_v1* d,
-    float x, float y,
-    const std::string& text,
-    float px,
-    int32_t weight,
-    float r, float g, float b, float a,
-    int32_t align = VISE_TEXT_ALIGN_LEFT)
-{
-    if (text.empty()) return;
-    vise_str_view_t s = sv(text);
-    if (has_px_text(d)) {
-        d->draw_text_px(d->ctx, x + 1.0f, y + 1.2f, s, px, weight, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
-        d->draw_text_px(d->ctx, x, y, s, px, weight, r, g, b, a, align);
-    } else if (d && d->draw_text) {
-        d->draw_text(d->ctx, x + 1.0f, y + 1.2f, s, px / 16.0f, 0.0f, 0.0f, 0.0f, a * 0.72f, align);
-        d->draw_text(d->ctx, x, y, s, px / 16.0f, r, g, b, a, align);
-    }
-}
-
 static const char* fmt_m(char (&buf)[40], float v) {
     std::snprintf(buf, sizeof(buf), "%+.3f m", v);
     return buf;
@@ -161,7 +138,18 @@ static const char* fmt_stiff(char (&buf)[40], float v) {
     return buf;
 }
 
-static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, std::vector<RowDef>& rows) {
+struct RowList {
+    RowDef items[28]{};
+    int    count = 0;
+    void clear() noexcept { count = 0; }
+    void push_back(const RowDef& r) noexcept {
+        if (count < 28) items[count++] = r;
+    }
+    int size() const noexcept { return count; }
+    const RowDef& operator[](int i) const noexcept { return items[i]; }
+};
+
+static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, RowList& rows) {
     rows.clear();
     const VehicleTuning& t = snap.tuning;
     char tb[40];
@@ -170,7 +158,8 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, std::vector
     float f_tyre_r = 0.35f, f_rim_r = 0.22f, f_width = 0.24f;
     float r_tyre_r = 0.35f, r_rim_r = 0.22f, r_width = 0.24f;
     bool got_f = false, got_r = false;
-    for (const auto& w : snap.stock_wheels) {
+    for (int i = 0; i < snap.stock_wheel_count; ++i) {
+        const auto& w = snap.stock_wheels[i];
         float tr = w.stock_tyre_radius > 0.05f ? w.stock_tyre_radius : w.tyre_radius;
         float rr = w.stock_rim_radius  > 0.04f ? w.stock_rim_radius  : w.rim_radius;
         float tw = w.stock_tyre_width  > 0.05f ? w.stock_tyre_width  : w.tyre_width;
@@ -220,7 +209,7 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, std::vector
             rows.push_back(make_row(RowDef::Kind::Action, presets[i].name, presets[i].desc, 0, 0, 0, 0, 0, "APPLY", false));
         }
         rows.push_back(make_row(RowDef::Kind::Action, "Save For THIS Car (Plate)", "Save stance ONLY to this specific car (model + license plate)", 0, 0, 0, 0, 0,
-            snap.plate.empty() ? "NO PLATE" : (snap.has_car_preset ? "OVERWRITE" : "SAVE"), false));
+            snap.plate[0] == '\0' ? "NO PLATE" : (snap.has_car_preset ? "OVERWRITE" : "SAVE"), false));
         rows.push_back(make_row(RowDef::Kind::Action, "Delete THIS Car Preset", "Remove saved stance for this specific car plate", 0, 0, 0, 0, 0,
             snap.has_car_preset ? "DELETE" : "NONE", false));
         rows.push_back(make_row(RowDef::Kind::Toggle, "Auto-Apply Saved Cars", "Auto-restore stance on saved personal/plated cars", 0, 0, 1, 1, 0, snap.auto_apply_cars ? "ON" : "OFF", snap.auto_apply_cars));
@@ -244,6 +233,28 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, std::vector
 } // namespace
 
 UiMenu::UiMenu(StanceEngine& engine) : engine_(engine) {}
+
+UiMenu::~UiMenu() {
+    shutdown();
+}
+
+void UiMenu::start_pad_thread() {
+    std::lock_guard<std::mutex> lk(pad_stop_mtx_);
+    if (pad_started_ || pad_stop_) return;
+    pad_started_ = true;
+    pad_thread_ = std::thread(&UiMenu::pad_thread_main, this);
+}
+
+void UiMenu::shutdown() {
+    {
+        std::lock_guard<std::mutex> lk(pad_stop_mtx_);
+        pad_stop_ = true;
+    }
+    pad_cv_.notify_all();
+    if (pad_thread_.joinable()) {
+        pad_thread_.join();
+    }
+}
 
 void UiMenu::toggle() {
     std::lock_guard<std::mutex> lk(mtx_);
@@ -323,10 +334,9 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
         return;
     }
 
-    std::vector<RowDef> rows;
-    rows.reserve(24);
+    RowList rows;
     build_rows(static_cast<int>(tab_), snap, rows);
-    if (selected_row_ < 0 || selected_row_ >= static_cast<int>(rows.size())) return;
+    if (selected_row_ < 0 || selected_row_ >= rows.size()) return;
     const RowDef& r = rows[selected_row_];
 
     if (r.kind == RowDef::Kind::Toggle) {
@@ -575,138 +585,198 @@ void UiMenu::on_key(uint32_t vk_code, int32_t down, uint32_t modifiers) {
     }
 }
 
-void UiMenu::poll_gamepad(double dt_seconds) {
-    // 1. Dynamically resolve XInput (prefer VISE's unsuppressed raw reader!)
-    if (!xinput_tried_) {
-        xinput_tried_ = true;
-        HMODULE mod = GetModuleHandleA("xinput1_4.dll");
+void UiMenu::pad_thread_main() {
+    // Dynamically resolve XInput & SDL3 strictly on this background thread so neither
+    // disconnected-slot PnP probes nor SDL3 joystick locks can ever stall GTA VI's script thread!
+    void* xinput_fn = nullptr;
+    if (HMODULE mod = GetModuleHandleA("xinput1_4.dll")) {
+        xinput_fn = reinterpret_cast<void*>(GetProcAddress(mod, "vise_xinput_get_raw_state"));
+        if (!xinput_fn) {
+            xinput_fn = reinterpret_cast<void*>(GetProcAddress(mod, "XInputGetState"));
+        }
+    }
+    if (!xinput_fn) {
+        HMODULE mod = GetModuleHandleA("xinput9_1_0.dll");
+        if (!mod) mod = LoadLibraryA("xinput9_1_0.dll");
         if (mod) {
-            xinput_fn_ = reinterpret_cast<void*>(GetProcAddress(mod, "vise_xinput_get_raw_state"));
+            xinput_fn = reinterpret_cast<void*>(GetProcAddress(mod, "XInputGetState"));
         }
-        if (!xinput_fn_) {
-            if (!mod) mod = GetModuleHandleA("xinput9_1_0.dll");
-            if (!mod) mod = LoadLibraryA("xinput9_1_0.dll");
-            if (mod) {
-                xinput_fn_ = reinterpret_cast<void*>(GetProcAddress(mod, "XInputGetState"));
+    }
+
+    bool  sdl_tried             = false;
+    void* sdl_was_init          = nullptr;
+    void* sdl_lock_joysticks    = nullptr;
+    void* sdl_unlock_joysticks  = nullptr;
+    void* sdl_get_gamepads      = nullptr;
+    void* sdl_get_from_id       = nullptr;
+    void* sdl_gamepad_connected = nullptr;
+    void* sdl_get_button        = nullptr;
+    void* sdl_get_axis          = nullptr;
+    void* sdl_free              = nullptr;
+
+    uint8_t connected_xinput_mask = 0x0Fu; // Probe all 4 slots once on startup, then only active slots
+    auto last_xinput_rescan = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    auto last_sdl_probe     = std::chrono::steady_clock::now() - std::chrono::seconds(10);
+    bool sdl_pad_present    = false;
+
+    for (;;) {
+        auto now = std::chrono::steady_clock::now();
+        uint16_t cur     = 0;
+        uint16_t stick_d = 0;
+        bool     fine    = false;
+        bool     coarse  = false;
+        bool     any_xi  = false;
+        bool     any_pad = false;
+
+        // 1. Poll active XInput slots; only re-probe disconnected slots every 2.5 seconds
+        //    to avoid Windows xinput1_4.dll HID/PnP enumeration stalls!
+        if (xinput_fn) {
+            auto fn = reinterpret_cast<FnXInputGetState>(xinput_fn);
+            bool rescan_disconnected = (now - last_xinput_rescan) >= std::chrono::milliseconds(2500);
+            if (rescan_disconnected) {
+                last_xinput_rescan = now;
             }
-        }
-    }
-
-    // 2. Dynamically resolve SDL3 (already loaded by VODKA for DualSense / DualShock / Switch / Xbox pads)
-    if (!sdl_tried_) {
-        if (HMODULE sdl = GetModuleHandleA("SDL3.dll")) {
-            sdl_tried_             = true;
-            sdl_was_init_          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_WasInit"));
-            sdl_lock_joysticks_    = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_LockJoysticks"));
-            sdl_unlock_joysticks_  = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_UnlockJoysticks"));
-            sdl_get_gamepads_      = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepads"));
-            sdl_get_from_id_       = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadFromID"));
-            sdl_gamepad_connected_ = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GamepadConnected"));
-            sdl_get_button_        = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
-            sdl_get_axis_          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadAxis"));
-            sdl_free_              = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_free"));
-        }
-    }
-
-    uint16_t cur     = 0;
-    uint16_t stick_d = 0;
-    bool     fine    = false;
-    bool     coarse  = false;
-    bool     any_pad = false;
-
-    // Read all 4 XInput slots (0..3)
-    if (xinput_fn_) {
-        auto fn = reinterpret_cast<FnXInputGetState>(xinput_fn_);
-        for (uint32_t slot = 0; slot < 4; ++slot) {
-            RawXInputState st{};
-            if (fn(slot, &st) == 0) {
-                any_pad = true;
-                cur |= st.Gamepad.wButtons;
-                if (st.Gamepad.bLeftTrigger  > 110) fine   = true;
-                if (st.Gamepad.bRightTrigger > 110) coarse = true;
-                // Left Stick navigation (Right Stick stays 100% free for camera orbit!)
-                if (st.Gamepad.sThumbLX < -19000) stick_d |= kPadLeft;
-                if (st.Gamepad.sThumbLX >  19000) stick_d |= kPadRight;
-                if (st.Gamepad.sThumbLY >  19000) stick_d |= kPadUp;
-                if (st.Gamepad.sThumbLY < -19000) stick_d |= kPadDown;
-            }
-        }
-    }
-
-    // Read already-open SDL3 gamepads (PlayStation DualSense/DualShock, Xbox via SDL3, Switch Pro, etc.)
-    // Guard with SDL_WasInit(SDL_INIT_GAMEPAD) and SDL_LockJoysticks/UnlockJoysticks for full thread safety.
-    if (sdl_get_gamepads_ && sdl_get_from_id_ && sdl_get_button_ && sdl_get_axis_ && sdl_free_) {
-        using FnWasInit       = uint32_t  (__cdecl*)(uint32_t flags);
-        using FnVoid          = void      (__cdecl*)();
-        using FnGetGamepads   = uint32_t* (__cdecl*)(int* count);
-        using FnGetFromId     = void*     (__cdecl*)(uint32_t instance_id);
-        using FnConnected     = uint8_t   (__cdecl*)(void* gamepad);
-        using FnGetButton     = uint8_t   (__cdecl*)(void* gamepad, int button);
-        using FnGetAxis       = int16_t   (__cdecl*)(void* gamepad, int axis);
-        using FnFree          = void      (__cdecl*)(void* mem);
-
-        constexpr uint32_t kSdlInitGamepad = 0x00002000u;
-        bool sdl_ready = true;
-        if (sdl_was_init_) {
-            auto fn_was_init = reinterpret_cast<FnWasInit>(sdl_was_init_);
-            sdl_ready = (fn_was_init(kSdlInitGamepad) & kSdlInitGamepad) != 0;
-        }
-
-        if (sdl_ready) {
-            auto fn_lock   = reinterpret_cast<FnVoid>(sdl_lock_joysticks_);
-            auto fn_unlock = reinterpret_cast<FnVoid>(sdl_unlock_joysticks_);
-            auto fn_list   = reinterpret_cast<FnGetGamepads>(sdl_get_gamepads_);
-            auto fn_fromid = reinterpret_cast<FnGetFromId>(sdl_get_from_id_);
-            auto fn_conn   = reinterpret_cast<FnConnected>(sdl_gamepad_connected_);
-            auto fn_btn    = reinterpret_cast<FnGetButton>(sdl_get_button_);
-            auto fn_axis   = reinterpret_cast<FnGetAxis>(sdl_get_axis_);
-            auto fn_free   = reinterpret_cast<FnFree>(sdl_free_);
-
-            int count = 0;
-            if (uint32_t* ids = fn_list(&count)) {
-                if (count > 0) {
-                    if (fn_lock) fn_lock();
-                    for (int i = 0; i < count; ++i) {
-                        void* gp = fn_fromid(ids[i]);
-                        if (!gp) continue;
-                        if (fn_conn && !fn_conn(gp)) continue;
-                        any_pad = true;
-                        // SDL3 SDL_GamepadButton indices:
-                        // 0=South(A), 1=East(B), 2=West(X), 9=LB, 10=RB, 11=Up, 12=Down, 13=Left, 14=Right
-                        if (fn_btn(gp, 0))  cur |= kPadA;
-                        if (fn_btn(gp, 1))  cur |= kPadB;
-                        if (fn_btn(gp, 2))  cur |= kPadX;
-                        if (fn_btn(gp, 9))  cur |= kPadLB;
-                        if (fn_btn(gp, 10)) cur |= kPadRB;
-                        if (fn_btn(gp, 11)) cur |= kPadUp;
-                        if (fn_btn(gp, 12)) cur |= kPadDown;
-                        if (fn_btn(gp, 13)) cur |= kPadLeft;
-                        if (fn_btn(gp, 14)) cur |= kPadRight;
-
-                        // SDL3 SDL_GamepadAxis: 0=LeftX, 1=LeftY (up is negative), 4=LeftTrigger, 5=RightTrigger
-                        int16_t lx = fn_axis(gp, 0);
-                        int16_t ly = fn_axis(gp, 1);
-                        int16_t lt = fn_axis(gp, 4);
-                        int16_t rt = fn_axis(gp, 5);
-                        if (lt > 14000) fine   = true;
-                        if (rt > 14000) coarse = true;
-                        if (lx < -19000) stick_d |= kPadLeft;
-                        if (lx >  19000) stick_d |= kPadRight;
-                        if (ly < -19000) stick_d |= kPadUp;
-                        if (ly >  19000) stick_d |= kPadDown;
-                    }
-                    if (fn_unlock) fn_unlock();
+            for (uint32_t slot = 0; slot < 4; ++slot) {
+                uint8_t bit = static_cast<uint8_t>(1u << slot);
+                if (!(connected_xinput_mask & bit) && !rescan_disconnected) {
+                    continue;
                 }
-                fn_free(ids);
+                RawXInputState st{};
+                if (fn(slot, &st) == 0) {
+                    connected_xinput_mask |= bit;
+                    any_xi  = true;
+                    any_pad = true;
+                    cur |= st.Gamepad.wButtons;
+                    if (st.Gamepad.bLeftTrigger  > 110) fine   = true;
+                    if (st.Gamepad.bRightTrigger > 110) coarse = true;
+                    if (st.Gamepad.sThumbLX < -19000) stick_d |= kPadLeft;
+                    if (st.Gamepad.sThumbLX >  19000) stick_d |= kPadRight;
+                    if (st.Gamepad.sThumbLY >  19000) stick_d |= kPadUp;
+                    if (st.Gamepad.sThumbLY < -19000) stick_d |= kPadDown;
+                } else {
+                    connected_xinput_mask &= static_cast<uint8_t>(~bit);
+                }
             }
         }
-    }
 
+        // 2. Only fall back to SDL3 (DualSense / DualShock / Switch Pro) when NO XInput controller
+        //    is active. Even if SDL3 blocks during a wireless disconnect, GTA VI never stalls!
+        if (!any_xi) {
+            if (!sdl_tried) {
+                if (HMODULE sdl = GetModuleHandleA("SDL3.dll")) {
+                    sdl_tried             = true;
+                    sdl_was_init          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_WasInit"));
+                    sdl_lock_joysticks    = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_LockJoysticks"));
+                    sdl_unlock_joysticks  = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_UnlockJoysticks"));
+                    sdl_get_gamepads      = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepads"));
+                    sdl_get_from_id       = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadFromID"));
+                    sdl_gamepad_connected = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GamepadConnected"));
+                    sdl_get_button        = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
+                    sdl_get_axis          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadAxis"));
+                    sdl_free              = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_free"));
+                }
+            }
+
+            bool should_poll_sdl = sdl_pad_present || ((now - last_sdl_probe) >= std::chrono::milliseconds(1500));
+            if (should_poll_sdl && sdl_get_gamepads && sdl_get_from_id && sdl_get_button && sdl_get_axis && sdl_free) {
+                last_sdl_probe = now;
+                using FnWasInit     = uint32_t  (__cdecl*)(uint32_t flags);
+                using FnVoid        = void      (__cdecl*)();
+                using FnGetGamepads = uint32_t* (__cdecl*)(int* count);
+                using FnGetFromId   = void*     (__cdecl*)(uint32_t instance_id);
+                using FnConnected   = uint8_t   (__cdecl*)(void* gamepad);
+                using FnGetButton   = uint8_t   (__cdecl*)(void* gamepad, int button);
+                using FnGetAxis     = int16_t   (__cdecl*)(void* gamepad, int axis);
+                using FnFree        = void      (__cdecl*)(void* mem);
+
+                constexpr uint32_t kSdlInitGamepad = 0x00002000u;
+                bool sdl_ready = true;
+                if (sdl_was_init) {
+                    auto fn_was_init = reinterpret_cast<FnWasInit>(sdl_was_init);
+                    sdl_ready = (fn_was_init(kSdlInitGamepad) & kSdlInitGamepad) != 0;
+                }
+
+                bool found_sdl = false;
+                if (sdl_ready) {
+                    auto fn_lock   = reinterpret_cast<FnVoid>(sdl_lock_joysticks);
+                    auto fn_unlock = reinterpret_cast<FnVoid>(sdl_unlock_joysticks);
+                    auto fn_list   = reinterpret_cast<FnGetGamepads>(sdl_get_gamepads);
+                    auto fn_fromid = reinterpret_cast<FnGetFromId>(sdl_get_from_id);
+                    auto fn_conn   = reinterpret_cast<FnConnected>(sdl_gamepad_connected);
+                    auto fn_btn    = reinterpret_cast<FnGetButton>(sdl_get_button);
+                    auto fn_axis   = reinterpret_cast<FnGetAxis>(sdl_get_axis);
+                    auto fn_free   = reinterpret_cast<FnFree>(sdl_free);
+
+                    int count = 0;
+                    if (uint32_t* ids = fn_list(&count)) {
+                        if (count > 0) {
+                            if (fn_lock) fn_lock();
+                            for (int i = 0; i < count; ++i) {
+                                void* gp = fn_fromid(ids[i]);
+                                if (!gp) continue;
+                                if (fn_conn && !fn_conn(gp)) continue;
+                                found_sdl = true;
+                                any_pad   = true;
+                                if (fn_btn(gp, 0))  cur |= kPadA;
+                                if (fn_btn(gp, 1))  cur |= kPadB;
+                                if (fn_btn(gp, 2))  cur |= kPadX;
+                                if (fn_btn(gp, 9))  cur |= kPadLB;
+                                if (fn_btn(gp, 10)) cur |= kPadRB;
+                                if (fn_btn(gp, 11)) cur |= kPadUp;
+                                if (fn_btn(gp, 12)) cur |= kPadDown;
+                                if (fn_btn(gp, 13)) cur |= kPadLeft;
+                                if (fn_btn(gp, 14)) cur |= kPadRight;
+
+                                int16_t lx = fn_axis(gp, 0);
+                                int16_t ly = fn_axis(gp, 1);
+                                int16_t lt = fn_axis(gp, 4);
+                                int16_t rt = fn_axis(gp, 5);
+                                if (lt > 14000) fine   = true;
+                                if (rt > 14000) coarse = true;
+                                if (lx < -19000) stick_d |= kPadLeft;
+                                if (lx >  19000) stick_d |= kPadRight;
+                                if (ly < -19000) stick_d |= kPadUp;
+                                if (ly >  19000) stick_d |= kPadDown;
+                            }
+                            if (fn_unlock) fn_unlock();
+                        }
+                        fn_free(ids);
+                    }
+                }
+                sdl_pad_present = found_sdl;
+            }
+        } else {
+            sdl_pad_present = false;
+        }
+
+        uint64_t packed = static_cast<uint64_t>(cur)
+                        | (static_cast<uint64_t>(stick_d) << 16)
+                        | (fine    ? (1ull << 32) : 0ull)
+                        | (coarse  ? (1ull << 33) : 0ull)
+                        | (any_pad ? (1ull << 34) : 0ull);
+        pad_atomic_state_.store(packed, std::memory_order_relaxed);
+
+        // Poll at ~60 Hz while menu is open, ~33 Hz while closed (wakes immediately on shutdown)
+        auto sleep_ms = open_atomic_.load(std::memory_order_relaxed) ? 16 : 30;
+        std::unique_lock<std::mutex> lk(pad_stop_mtx_);
+        if (pad_cv_.wait_for(lk, std::chrono::milliseconds(sleep_ms), [this] { return pad_stop_; })) {
+            break;
+        }
+    }
+}
+
+void UiMenu::process_gamepad_state(double dt_seconds, uint64_t packed) {
+    bool any_pad = (packed & (1ull << 34)) != 0;
     if (!any_pad) {
         prev_pad_btns_ = 0;
         prev_nav_dirs_ = 0;
         return;
     }
+
+    uint16_t cur     = static_cast<uint16_t>(packed & 0xFFFFu);
+    uint16_t stick_d = static_cast<uint16_t>((packed >> 16) & 0xFFFFu);
+    bool     fine    = (packed & (1ull << 32)) != 0;
+    bool     coarse  = (packed & (1ull << 33)) != 0;
 
     uint16_t edge = static_cast<uint16_t>(cur & ~prev_pad_btns_);
     prev_pad_btns_ = cur;
@@ -759,10 +829,15 @@ void UiMenu::poll_gamepad(double dt_seconds) {
 }
 
 void UiMenu::tick_input(double dt_seconds) {
-    bool is_open_now = false;
-    {
+    // Strictly lock-free read of latest gamepad state from background thread (zero OS/HID/SDL calls!)
+    uint64_t packed = pad_atomic_state_.load(std::memory_order_relaxed);
+    bool is_open_now = open_atomic_.load(std::memory_order_relaxed);
+
+    // Fast path when closed and no LB button / open state change needed
+    bool pad_has_lb = ((packed & (1ull << 34)) != 0) && ((packed & kPadLB) != 0);
+    if (is_open_now || pad_has_lb || prev_pad_btns_ != 0) {
         std::lock_guard<std::mutex> lk(mtx_);
-        poll_gamepad(dt_seconds);
+        process_gamepad_state(dt_seconds, packed);
         is_open_now = open_;
 
         if (open_ && (held_left_ || held_right_ || held_up_ || held_down_)) {
@@ -824,7 +899,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     const float sc = clampf(vh / 1080.0f, 0.85f, 1.85f);
 
     // Toast notification banner (shown even when menu is closed!)
-    if (snap.toast_timer_s > 0.0 && !snap.toast_text.empty()) {
+    if (snap.toast_timer_s > 0.0 && snap.toast_text[0] != '\0') {
         float alpha = clampf(static_cast<float>(snap.toast_timer_s * 2.0), 0.0f, 1.0f);
         float tw = 440.0f * sc;
         float th = 36.0f * sc;
@@ -835,8 +910,8 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         if (d->draw_rect_outline) {
             d->draw_rect_outline(d->ctx, tx, ty, tw, th, 0.20f, 0.88f, 0.96f, 0.55f * alpha, 6.0f * sc, 1.0f * sc);
         }
-        char toast_buf[160];
-        std::snprintf(toast_buf, sizeof(toast_buf), "VISTANCER  |  %s", snap.toast_text.c_str());
+        char toast_buf[192];
+        std::snprintf(toast_buf, sizeof(toast_buf), "VISTANCER  |  %s", snap.toast_text);
         draw_txt(d, tx + 16.0f * sc, ty + 8.0f * sc, toast_buf, 15.5f * sc, VISE_TEXT_WEIGHT_BOLD, 0.98f, 0.99f, 1.0f, alpha);
     }
 
@@ -852,10 +927,9 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     const float ftr_h   = 58.0f * sc;
     const int   max_vis = 12;
 
-    std::vector<RowDef> rows;
-    rows.reserve(24);
+    RowList rows;
     build_rows(static_cast<int>(tab_local), snap, rows);
-    int total_rows = static_cast<int>(rows.size());
+    int total_rows = rows.size();
 
     // Live Info + Credits tab height vs standard row list height
     float body_h = 0.0f;
@@ -894,9 +968,9 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     if (!snap.bridge_ready) {
         std::snprintf(badge, sizeof(badge), "OFFLINE");
     } else if (snap.in_vehicle) {
-        if (!snap.plate.empty()) {
+        if (snap.plate[0] != '\0') {
             std::snprintf(badge, sizeof(badge), "PLATE %s%s  |  %dW (%dF/%dR)",
-                snap.plate.c_str(), snap.has_car_preset ? " [SAVED]" : "",
+                snap.plate, snap.has_car_preset ? " [SAVED]" : "",
                 snap.wheel_count, snap.front_count, snap.rear_count);
         } else {
             std::snprintf(badge, sizeof(badge), "MODEL 0x%08X  |  %dW (%dF/%dR)",
@@ -934,12 +1008,14 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     const float body_y = tab_y + tab_h + 8.0f * sc;
 
     if (tab_local == Tab::LiveInfo) {
-        draw_txt(d, panel_x + 16.0f * sc, body_y, "Status: " + snap.status_message, 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.34f, 0.96f, 0.90f, 1.0f);
+        char status_line[120];
+        std::snprintf(status_line, sizeof(status_line), "Status: %s", snap.status_message);
+        draw_txt(d, panel_x + 16.0f * sc, body_y, status_line, 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 0.34f, 0.96f, 0.90f, 1.0f);
         float wy = body_y + 30.0f * sc;
-        if (!snap.in_vehicle || snap.live_wheels.empty()) {
+        if (!snap.in_vehicle || snap.live_wheel_count <= 0) {
             draw_txt(d, panel_x + 16.0f * sc, body_y + 32.0f * sc, "Get into any vehicle to inspect live wheel & suspension telemetry.", 14.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.88f, 0.91f, 0.97f, 0.98f);
         } else {
-            int lim = std::min(static_cast<int>(snap.live_wheels.size()), 8);
+            int lim = std::min(snap.live_wheel_count, 8);
             for (int i = 0; i < lim; ++i) {
                 const auto& w = snap.live_wheels[i];
                 const char* pos_tag = (!w.is_rear && !w.is_right) ? "FL" :
@@ -974,7 +1050,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 76.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 68.0f * sc, 0.068f, 0.048f, 0.115f, 0.96f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.5f * sc, 68.0f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 2.0f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.1  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.2  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 27.0f * sc, "Disclaimer: Independent GTA VI mod by Bepsi.", 12.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 44.0f * sc, "Not affiliated with or endorsed by the original VStancer team.", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
     } else {

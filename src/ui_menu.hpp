@@ -4,14 +4,22 @@
 #include "stance_engine.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
+#include <thread>
 
 namespace vstancer {
 
 class UiMenu {
 public:
     explicit UiMenu(StanceEngine& engine);
+    ~UiMenu();
+
+    // Starts/stops the dedicated background gamepad polling thread so XInput / SDL3
+    // device enumeration or disconnects can NEVER stall GTA VI's script thread.
+    void start_pad_thread();
+    void shutdown();
 
     void toggle();
     bool is_open() const;
@@ -19,10 +27,10 @@ public:
     // Called from VISE keyboard callback (may be window thread - thread safe, no natives)
     void on_key(uint32_t vk_code, int32_t down, uint32_t modifiers);
 
-    // Called from VISE script tick thread (processes held key repeat + optional XInput gamepad)
+    // Called from VISE script tick thread (strictly non-blocking, lock-free gamepad read)
     void tick_input(double dt_seconds);
 
-    // Called from VISE HUD render thread (pure 2D draw via vise_draw_api_v1, zero natives)
+    // Called from VISE HUD render thread (pure 2D draw via vise_draw_api_v1, zero natives, zero allocs)
     void render(const vise_draw_api_v1* draw);
 
 private:
@@ -43,7 +51,8 @@ private:
     void handle_tab_delta(int delta);
     int  current_tab_item_count() const;
 
-    void poll_gamepad(double dt_seconds);
+    void pad_thread_main();
+    void process_gamepad_state(double dt_seconds, uint64_t packed);
 
     StanceEngine& engine_;
     mutable std::mutex mtx_;
@@ -64,23 +73,19 @@ private:
     double   repeat_timer_  = 0.0;
     double   repeat_delay_  = 0.0;
 
-    // Gamepad edge state (supports BOTH XInput ports 0..3 AND SDL3 PlayStation/Xbox/Switch pads)
+    // Gamepad edge state (consumed lock-free on script tick from background pad_thread_)
     uint16_t prev_pad_btns_           = 0;
     uint16_t prev_nav_dirs_           = 0;
     double   pad_repeat_t_            = 0.0;
-    bool     xinput_tried_            = false;
-    void*    xinput_fn_               = nullptr;
-    bool     sdl_tried_               = false;
-    void*    sdl_was_init_            = nullptr;
-    void*    sdl_lock_joysticks_      = nullptr;
-    void*    sdl_unlock_joysticks_    = nullptr;
-    void*    sdl_get_gamepads_        = nullptr;
-    void*    sdl_get_from_id_         = nullptr;
-    void*    sdl_gamepad_connected_   = nullptr;
-    void*    sdl_get_button_          = nullptr;
-    void*    sdl_get_axis_            = nullptr;
-    void*    sdl_free_                = nullptr;
     double   lock_release_cooldown_s_ = 0.0;
+
+    // Background gamepad polling thread state
+    std::atomic<uint64_t> pad_atomic_state_{ 0 };
+    std::mutex            pad_stop_mtx_;
+    std::condition_variable pad_cv_;
+    bool                  pad_stop_    = false;
+    bool                  pad_started_ = false;
+    std::thread           pad_thread_;
 };
 
 } // namespace vstancer

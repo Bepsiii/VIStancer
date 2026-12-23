@@ -1,4 +1,4 @@
-# VIStancer v1.0.1
+# VIStancer v1.0.2
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -128,7 +128,7 @@ VIStancer subscribes to three VISE host events:
 
 - **Menu doesn't appear when pressing `F6`:**
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**) and `enable_overlay = true` is in `vise.ini`.
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.0.1 by Bepsi` and `Verified GTA VI 1.0.2.1`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.0.2 by Bepsi` and `Verified GTA VI 1.0.2.1`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `LIVE INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.

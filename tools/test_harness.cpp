@@ -95,7 +95,10 @@ int main(int argc, char** argv) {
     draw.measure_text_px    = &d_measure_px;
     draw.draw_rect_gradient = &d_grad;
 
-    // Open menu with F6 and exercise all 5 tabs + slider edits + reset
+    // Simulate 62 boot-settle ticks so async pad thread starts, then exercise all 5 tabs + edits + reset
+    for (int t = 0; t < 62; ++t) {
+        g_tick(g_tick_u, 0.016);
+    }
     g_key(g_key_u, VK_F6, 1, 0);
     g_key(g_key_u, VK_F6, 0, 0);
     for (int tab = 0; tab < 5; ++tab) {

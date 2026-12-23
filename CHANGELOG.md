@@ -4,6 +4,17 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.0.2] - 2026-12-23
+
+### Fixed
+- **Eliminated Controller Disconnect / Reconnect CPU Freezes (5–10 s stalls):** Moved all XInput and SDL3 gamepad polling off GTA VI's script thread onto a dedicated background thread with lock-free atomic handoff (`UiMenu::tick_input()` makes zero OS/HID/SDL calls and acquires zero mutexes when idle).
+- **Eliminated Disconnected XInput Slot Stalls:** Polls only active XInput slots each cycle, re-probing disconnected slots once every 2.5 s, and skips SDL3 fallback completely whenever an XInput controller is active.
+
+### Improved
+- **Non-Blocking Async INI Saves:** Offloaded `VIStancer.ini` and `presets.ini` writes to a dedicated background I/O worker with write coalescing and clean shutdown flush (never blocks the script thread, WndProc, or `StanceEngine::mtx_`).
+- **Fast-Pathed On-Foot Vehicle Scanning:** Skips on-foot last-vehicle checks completely (`0` native calls) when `auto_apply_cars` is disabled or no car presets exist, and caches already-checked parked vehicles.
+- **Zero-Allocation HUD Rendering & Telemetry Snapshots:** Replaced per-frame heap allocations in `UiMenu::render()` and `StanceEngine::snapshot_for_ui()` with fixed inline buffers and lock-free `lock_controls()` checks.
+
 ## [1.0.1] - 2026-12-23
 
 ### Fixed
