@@ -1,0 +1,145 @@
+# VIStancer v1.0.0
+
+**Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
+**Created by Bepsi**
+
+> **Disclaimer:** VIStancer is an independent mod for Grand Theft Auto VI created by **Bepsi**. It is **not affiliated with, endorsed by, or associated with the original VStancer team**.
+
+---
+
+## Requirements
+
+- **Game Build:** Grand Theft Auto VI — Xbox Series build `1.0.2.1` (`game_scarlett_master.exe`, COFF timestamp `0x6AF783D4`)
+- **Runner:** [VODKA](https://github.com/skuza) (primary target) or any Windows x64 runner hosting VISE
+- **Script Extender:** **VI Script Extender (VISE) `0.9.7` or newer** (ABI `1.4`+)
+  - `enable_overlay = true` must be set in your runner's `vise.ini` (enabled by default in VISE `0.9.7+`)
+- **OS:** Windows 10 / 11 (64-bit)
+- **External Dependencies:** **None** — statically linked (`/MT`), imports `KERNEL32.dll` only (no Visual C++ Redistributable required and zero conflict with VISE's `xinput1_4.dll` proxy)
+
+---
+
+## Installation
+
+### Option A — One-Click Installer (Recommended for VODKA)
+1. Extract this archive to any temporary folder.
+2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
+3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
+
+> To specify a custom runner directory manually:
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1 -TargetDir "C:\Path\To\VODKA"
+> ```
+> To uninstall cleanly (keeps your saved presets unless you also pass `-RemoveData`):
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1 -Uninstall
+> ```
+
+### Option B — Manual Installation
+1. Copy the contents of the **`plugins\`** folder into your VODKA / VISE **`plugins\`** directory (typically `%LOCALAPPDATA%\VODKA\plugins\`):
+   - `plugins\VIStancer.asi`
+   - `plugins\VIStancer.ini` *(skip if upgrading so your settings stay intact)*
+   - `plugins\VIStancer\presets.ini` *(skip if upgrading so your saved cars stay intact)*
+2. Verify `enable_overlay = true` is present under `[vise]` in your `vise.ini`.
+3. Launch GTA VI through **VODKA** (with VISE enabled under **Mods → VISE**).
+
+---
+
+## Features
+
+### 1. Suspension Tab (Independent Front & Rear Axles + Axle Sync)
+- **Ride Height** (`-0.35 m` to `+0.50 m`) — adjusts spring ride height and recalculates suspension travel limits cleanly.
+- **Air Ride / Slam** (`-0.35 m` to `+0.50 m`) — hydraulic bypass offset for extreme slammed or lifted builds.
+- **Travel / Droop Extension** (`-0.20 m` to `+0.40 m`) — tune lower suspension travel for off-road crawlers or tight stance.
+- **Spring Stiffness** (`-5.00` to `+15.00`) — per-vehicle spring rate offset (doesn't corrupt other vehicles sharing handling data).
+- **Shock Damping** (`0.10x` to `4.00x`) — per-vehicle compression & rebound damping multiplier.
+- **Settle Vehicle On Ground** — snaps suspension cleanly onto the road surface after big height changes.
+
+### 2. Wheels Tab (Independent Front & Rear Axles)
+- **Wheel Size** (`45%` to `250%` of stock) — scales both visual wheel mesh and physics collider radius.
+- **Rim Size / Sidewall Profile** (`45%` to `250%` of stock) — raise for low-profile rubber, lower for meaty drag/off-road sidewalls; automatically clamped safely below outer tyre radius.
+- **Lock Rim-to-Tyre Ratio** — optionally scales rim diameter proportionally when resizing outer wheel size.
+- **Wheel Width** (`40%` to `250%` of stock) — scales both visual and physics tyre/rim width (supports staggered drag/muscle setups).
+- **Fix Burst Tyres & Refresh** / **Reset Wheel Sizes to Stock**.
+
+### 3. Stance Tab (Independent Front & Rear Axles)
+- **Track Width / Poke** (`-0.40 m` to `+0.40 m`) — push wheels outward or tuck inward (auto-mirrored left/right).
+- **Hub / Spacer Offset** (`-0.30 m` to `+0.30 m`) — fine-tune rim/hub offset relative to brake calipers (auto-mirrored left/right).
+- **Camber Angle** (`-45.0°` to `+45.0°`) — negative stance camber or positive tilt (auto-mirrored left/right).
+- **Copy Front → Rear Axle** & **Reset Full Vehicle to Stock**.
+
+### 4. Presets & Specific-Car Persistence
+- **Save For THIS Car (Plate):** Saves your setup to **`[car:MODELHASH:PLATE]`** in `plugins\VIStancer\presets.ini`. Because personal/saved cars keep their unique license plate across saves and restarts, **only that specific car** gets the saved stance — NPC traffic cars of the same model remain stock.
+- **Auto-Restore on Enter & On Foot:** Automatically restores saved personal cars when you get in **and** checks your last/personal vehicle while on foot so your parked car sits stanced when you load a save or walk back up to it.
+- **Model-Wide Presets:** Optionally save a fallback preset for all vehicles sharing a model hash (`Save For All Of This Model`).
+- **8 Built-in Presets:** `Stock`, `Flush Street`, `Slammed / Stance`, `Drift Spec`, `Track / Time Attack`, `Donk / Big Rims`, `Off-Road / Crawler`, and `Carolina Squat`.
+- **5 Custom Slots:** Save (`Right`) and load (`Enter` / `Left`) portable setups to apply to any vehicle.
+
+### 5. Camera-Friendly Control Lock
+- Automatically blocks driving, steering, gas/brake, handbrake, horn, headlights, radio, drive-by weapons, phone, weapon/character wheels, map, and pause menu while VIStancer is open — **while keeping Right Stick and Mouse camera orbit 100% free** so you can inspect fitment from any angle.
+- Toggleable anytime under **PRESETS → Lock Controls While Open** (saved in `VIStancer.ini`).
+
+### 6. Live Info Tab
+- Real-time per-wheel telemetry (`FL`/`FR`/`RL`/`RR` tyre radius, rim radius, width, camber, ride height, air-ride, track offset, live suspension compression bar, and damping) plus VIStancer credits and disclaimer.
+
+---
+
+## Controls
+
+| Action | Keyboard | Xbox Controller | PlayStation (SDL3) |
+|---|---|---|---|
+| **Open / Close Menu** | `F6` *(configurable)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
+| **Switch Tabs** | `Q` / `E` or `Tab` | `LB` / `RB` | `L1` / `R1` |
+| **Navigate Rows** | `Up` / `Down` or Num `8` / `2` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
+| **Adjust Slider** | `Left` / `Right` or Num `4` / `6` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
+| **Fine Step (0.2x)** | Hold `Shift` | Hold `LT` | Hold `L2` |
+| **Fast Step (3.0x)** | Hold `Ctrl` | Hold `RT` | Hold `R2` |
+| **Reset Selected Slider** | `R` | `X` | `Square` |
+| **Accept / Toggle** | `Enter` / `Space` / Num `5` | `A` | `Cross` |
+| **Close Menu** | `Backspace` / `Esc` / `F6` | `B` | `Circle` |
+| **Orbit Camera** | `Mouse` | `Right Stick` | `Right Stick` |
+
+---
+
+## Configuration (`plugins\VIStancer.ini`)
+
+```ini
+[vistancer]
+toggle_vk = 0x75
+auto_apply_cars = true
+auto_apply_models = true
+lock_sidewall = false
+lock_controls = true
+```
+
+Common `toggle_vk` values: `0x74` (`F5`), `0x75` (`F6`), `0x76` (`F7`), `0x77` (`F8`), `0x78` (`F9`), `0x79` (`F10`), `0x2D` (`Insert`), `0x24` (`Home`).
+
+---
+
+## VISE Event Bus API (For Other Mods / Luau Scripts)
+
+VIStancer subscribes to three VISE host events:
+- `vistancer:toggle` — toggles the overlay menu open/closed
+- `vistancer:reset` — resets the current vehicle back to its captured stock snapshot
+- `vistancer:preset` — payload `"0"`..`"7"` applies the matching built-in preset
+
+---
+
+## Troubleshooting
+
+- **Menu doesn't appear when pressing `F6`:**
+  1. Confirm VISE is enabled in VODKA (**Mods → VISE**) and `enable_overlay = true` is in `vise.ini`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.0.0 by Bepsi` and `Verified GTA VI 1.0.2.1`.
+  3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
+- **"Build mismatch" in `LIVE INFO` / `vise.log`:**
+  - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.
+- **Want to verify your download?**
+  - Compare `VIStancer.asi` against `SHA256SUMS.txt` using `certutil -hashfile plugins\VIStancer.asi SHA256`.
+
+---
+
+## Credits & Disclaimer
+
+- **Author:** **Bepsi**
+- **Built for:** VI Script Extender (VISE) & VODKA
+- **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team**.
+- **License:** MIT License (see `LICENSE.txt`).

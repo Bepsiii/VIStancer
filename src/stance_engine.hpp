@@ -1,0 +1,186 @@
+#pragma once
+
+#include <vise.h>
+#include "gta6_offsets.hpp"
+#include "stance_types.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace vstancer {
+
+struct VehicleStockSnapshot {
+    void*                             vehicle_ptr = nullptr;
+    uint32_t                          model_hash  = 0;
+    std::string                       plate;
+    std::vector<gta6::RawWheelState>  wheels;
+};
+
+struct UiTelemetrySnapshot {
+    bool                              bridge_ready       = false;
+    bool                              in_vehicle         = false;
+    uint32_t                          model_hash         = 0;
+    std::string                       plate;
+    int                               wheel_count        = 0;
+    int                               front_count        = 0;
+    int                               rear_count         = 0;
+    bool                              has_car_preset     = false;
+    bool                              has_model_preset   = false;
+    bool                              auto_apply_cars    = true;
+    bool                              auto_apply_models  = true;
+    bool                              lock_sidewall      = true;
+    bool                              lock_controls      = true;
+    bool                              controls_locked    = false;
+    std::string                       status_message;
+    double                            toast_timer_s      = 0.0;
+    std::string                       toast_text;
+    VehicleTuning                     tuning{};
+    std::vector<gta6::RawWheelState>  live_wheels;
+    std::vector<gta6::RawWheelState>  stock_wheels;
+    bool                              custom_slot_used[5] = { false, false, false, false, false };
+};
+
+class StanceEngine {
+public:
+    StanceEngine() = default;
+
+    bool init(const vise_host_api_v1* host, const std::string& plugin_dir);
+    void shutdown();
+
+    // Called on VISE script tick thread
+    void on_tick(double dt_seconds);
+
+    // Thread-safe accessors for HUD/UI
+    bool has_active_toast() const noexcept { return has_active_toast_.load(std::memory_order_relaxed); }
+    void set_menu_open_hint(bool open) noexcept { menu_open_hint_.store(open, std::memory_order_relaxed); }
+    UiTelemetrySnapshot snapshot_for_ui() const;
+
+    // UI/Event commands (queued safely for script tick thread)
+    void set_tuning(const VehicleTuning& t, bool mark_dirty = true);
+    void apply_builtin_preset(int index);
+    void reset_current_to_stock();
+    void settle_vehicle_on_ground();
+    void repair_and_clean_wheels();
+    void save_car_preset();
+    void delete_car_preset();
+    void save_model_preset();
+    void delete_model_preset();
+    void save_custom_slot(int slot_idx);
+    void load_custom_slot(int slot_idx);
+    void set_auto_apply_cars(bool enabled);
+    void set_auto_apply_models(bool enabled);
+    void set_lock_sidewall(bool enabled);
+    void set_lock_controls(bool enabled);
+    bool lock_controls() const;
+    void set_game_controls_locked(bool locked);
+    void show_toast(const std::string& msg, double duration_s = 2.6);
+
+    uint32_t toggle_vk() const { return toggle_vk_; }
+
+private:
+    void resolve_natives();
+    bool call_native_h(uint64_t hash, uint64_t& out_lo, uint64_t& out_hi);
+    bool call_native_get_veh(uint64_t ped_lo, uint64_t ped_hi, bool include_last, uint64_t& out_lo, uint64_t& out_hi);
+    void maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_hi);
+    bool call_native_h_to_b(uint64_t hash, uint64_t lo, uint64_t hi, bool& out_val);
+    bool call_native_h_to_u32(uint64_t hash, uint64_t lo, uint64_t hi, uint32_t& out_val);
+    void call_native_settle(uint64_t lo, uint64_t hi);
+    void call_native_fix_tyres(uint64_t lo, uint64_t hi, int wheel_count);
+    void call_native_allow_clearance(uint64_t lo, uint64_t hi);
+    void call_native_disable_control(int32_t control_group, uint32_t action_hash, bool disable_related);
+    void block_game_controls_frame();
+    void resolve_input_lock_exports();
+
+    void apply_tuning_live(void* veh_ptr, void* wheel_mgr, const VehicleStockSnapshot& stock, const VehicleTuning& t, bool refresh_visuals);
+    void load_config_ini();
+    void save_config_ini();
+    void load_presets_ini();
+    void save_presets_ini();
+
+    void log(vise_log_level_t lvl, const std::string& msg) const;
+
+    const vise_host_api_v1* host_ = nullptr;
+    gta6::GameBridge        game_{};
+    std::string             plugin_dir_;
+    std::string             config_path_;
+    std::string             presets_path_;
+
+    // Resolved native hashes
+    uint64_t h_player_ped_id_      = 0;
+    uint64_t h_get_veh_using_      = 0;
+    uint64_t h_does_entity_exist_  = 0;
+    uint64_t h_is_entity_vehicle_  = 0;
+    uint64_t h_get_entity_model_   = 0;
+    uint64_t h_set_on_ground_      = 0;
+    uint64_t h_set_can_clearance_  = 0;
+    uint64_t h_set_tyre_fixed_     = 0;
+    uint64_t h_disable_control_    = 0;
+    bool     natives_resolved_     = false;
+
+    // Dynamically resolved VISE / XInput / ViceHook control-lock functions (zero extra DLL imports)
+    bool     input_lock_resolved_       = false;
+    void*    fn_vise_set_menu_open_     = nullptr;
+    void*    fn_vise_set_input_capture_ = nullptr;
+    void*    fn_xinput_set_suppress_    = nullptr;
+    void*    fn_xinput_get_suppress_    = nullptr;
+    void*    fn_vh_block_game_input_    = nullptr;
+
+    // Control lock ownership state (only modified on script tick / shutdown)
+    std::atomic<bool> controls_locked_{ false };
+    std::atomic<bool> has_active_toast_{ false };
+    std::atomic<bool> menu_open_hint_{ false };
+    std::atomic<bool> in_vehicle_atomic_{ false };
+    bool              we_set_menu_open_       = false;
+    bool              we_set_input_capture_   = false;
+    bool              we_set_xinput_suppress_ = false;
+
+    mutable std::mutex mtx_;
+
+    // Config
+    uint32_t toggle_vk_          = 0x75; // VK_F6
+    bool     auto_apply_cars_    = true;
+    bool     auto_apply_models_  = true;
+    bool     lock_sidewall_      = true;
+    bool     lock_controls_      = true;
+
+    // Live vehicle tracking
+    bool                             in_vehicle_       = false;
+    uint64_t                         cur_handle_lo_    = 0;
+    uint64_t                         cur_handle_hi_    = 0;
+    void*                            cur_veh_ptr_      = nullptr;
+    void*                            cur_wheel_mgr_    = nullptr;
+    uint32_t                         cur_model_hash_   = 0;
+    std::string                      cur_plate_;
+    double                           last_veh_scan_s_  = 0.0;
+    double                           plate_refresh_s_  = 0.0;
+    VehicleTuning                    cur_tuning_{};
+    std::vector<gta6::RawWheelState> live_wheels_;
+    std::vector<gta6::RawWheelState> cur_stock_wheels_;
+    std::string                      status_message_   = "Waiting for GTA VI 1.0.2.1...";
+    std::string                      toast_text_;
+    double                           toast_timer_s_    = 0.0;
+
+    // Pending actions from UI / events
+    bool dirty_apply_         = false;
+    bool dirty_visuals_       = false;
+    bool pending_reset_       = false;
+    bool pending_settle_      = false;
+    bool pending_fix_tyres_   = false;
+    double watchdog_accum_s_  = 0.0;
+
+    // Per-vehicle instance stock snapshots & active tunings (keyed by CVehicle*)
+    std::unordered_map<void*, VehicleStockSnapshot> stock_by_veh_;
+    std::unordered_map<void*, VehicleTuning>        tuning_by_veh_;
+
+    // Persisted presets (car_presets_ keyed by "MODELHEX:PLATE", model_presets_ keyed by model_hash)
+    std::unordered_map<std::string, VehicleTuning>  car_presets_;
+    std::unordered_map<uint32_t, VehicleTuning>     model_presets_;
+    bool                                            custom_slot_used_[5] = { false, false, false, false, false };
+    VehicleTuning                                   custom_slots_[5]{};
+};
+
+} // namespace vstancer

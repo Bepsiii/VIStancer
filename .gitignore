@@ -1,0 +1,22 @@
+# Build & release outputs (regenerate via build.ps1 -Package)
+build/
+release/
+
+# Local reverse-engineering scratch scripts & Python cache
+tools/*.py
+tools/__pycache__/
+__pycache__/
+*.pyc
+
+# Editor / OS artifacts
+.vs/
+.vscode/
+*.user
+*.suo
+*.pdb
+*.obj
+*.res
+*.exp
+*.lib
+Thumbs.db
+.DS_Store

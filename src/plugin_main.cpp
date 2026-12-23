@@ -1,0 +1,158 @@
+#include <vise.h>
+#include "stance_engine.hpp"
+#include "ui_menu.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+
+namespace {
+
+HMODULE g_module = nullptr;
+
+struct PluginState {
+    const vise_host_api_v1*         host = nullptr;
+    std::unique_ptr<vstancer::StanceEngine> engine;
+    std::unique_ptr<vstancer::UiMenu>       menu;
+    vise_handle_t                   h_tick{};
+    vise_handle_t                   h_hud{};
+    vise_handle_t                   h_key{};
+    vise_handle_t                   h_evt_toggle{};
+    vise_handle_t                   h_evt_reset{};
+    vise_handle_t                   h_evt_preset{};
+};
+
+PluginState* g_state = nullptr;
+
+static inline vise_str_view_t sv(const char* s) {
+    return vise_str_view_t{ s, s ? std::strlen(s) : 0 };
+}
+
+static std::string resolve_plugin_dir() {
+    char path[MAX_PATH] = {};
+    if (g_module && GetModuleFileNameA(g_module, path, MAX_PATH) > 0) {
+        std::string full(path);
+        size_t sep = full.find_last_of("\\/");
+        if (sep != std::string::npos) {
+            return full.substr(0, sep);
+        }
+    }
+    return ".";
+}
+
+static void VISE_CALL cb_tick(void* user, double dt_seconds) {
+    auto* st = static_cast<PluginState*>(user);
+    if (!st || !st->engine || !st->menu) return;
+    st->menu->tick_input(dt_seconds);
+    st->engine->on_tick(dt_seconds);
+}
+
+static void VISE_CALL cb_hud(void* user, const vise_draw_api_v1* draw) {
+    auto* st = static_cast<PluginState*>(user);
+    if (!st || !st->menu) return;
+    st->menu->render(draw);
+}
+
+static void VISE_CALL cb_key(void* user, uint32_t vk_code, int32_t down, uint32_t modifiers) {
+    auto* st = static_cast<PluginState*>(user);
+    if (!st || !st->menu) return;
+    st->menu->on_key(vk_code, down, modifiers);
+}
+
+static void VISE_CALL cb_evt_toggle(void* user, vise_str_view_t, vise_str_view_t) {
+    auto* st = static_cast<PluginState*>(user);
+    if (st && st->menu) st->menu->toggle();
+}
+
+static void VISE_CALL cb_evt_reset(void* user, vise_str_view_t, vise_str_view_t) {
+    auto* st = static_cast<PluginState*>(user);
+    if (st && st->engine) st->engine->reset_current_to_stock();
+}
+
+static void VISE_CALL cb_evt_preset(void* user, vise_str_view_t, vise_str_view_t payload) {
+    auto* st = static_cast<PluginState*>(user);
+    if (!st || !st->engine || !payload.data || payload.len == 0) return;
+    std::string raw(payload.data, payload.len);
+    int idx = std::atoi(raw.c_str());
+    st->engine->apply_builtin_preset(idx);
+}
+
+} // namespace
+
+BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = hinst;
+        DisableThreadLibraryCalls(hinst);
+    }
+    return TRUE;
+}
+
+VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
+    if (!host || !info) return VISE_ERR_INVALID_ARG;
+    // Accept ABI 1.4+ (we use target_image 1.2, events 1.3, hud/key 1.4, and guard 1.8+/1.10+ draw calls by size)
+    if (host->abi_major != VISE_ABI_MAJOR || host->abi_minor < 4) {
+        return VISE_ERR_ABI_MISMATCH;
+    }
+
+    info->size      = sizeof(vise_plugin_info_v1);
+    info->abi_major = VISE_ABI_MAJOR;
+    info->abi_minor = host->abi_minor;
+    info->name      = sv("VIStancer");
+    info->version   = sv("1.0.0");
+    info->author    = sv("Bepsi");
+
+    auto* st = new PluginState();
+    st->host   = host;
+    st->engine = std::make_unique<vstancer::StanceEngine>();
+    st->menu   = std::make_unique<vstancer::UiMenu>(*st->engine);
+
+    std::string plugin_dir = resolve_plugin_dir();
+    st->engine->init(host, plugin_dir);
+
+    if (host->register_tick) {
+        host->register_tick(host->ctx, &cb_tick, st, &st->h_tick);
+    }
+    if (host->register_hud) {
+        host->register_hud(host->ctx, &cb_hud, st, &st->h_hud);
+    }
+    if (host->register_key) {
+        host->register_key(host->ctx, &cb_key, st, &st->h_key);
+    }
+    if (host->subscribe_event) {
+        host->subscribe_event(host->ctx, sv("vistancer:toggle"), &cb_evt_toggle, st, &st->h_evt_toggle);
+        host->subscribe_event(host->ctx, sv("vistancer:reset"),  &cb_evt_reset,  st, &st->h_evt_reset);
+        host->subscribe_event(host->ctx, sv("vistancer:preset"), &cb_evt_preset, st, &st->h_evt_preset);
+    }
+
+    g_state = st;
+
+    if (host->log) {
+        host->log(host->ctx, VISE_LOG_INFO,
+            sv("[VIStancer] Loaded v1.0.0 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
+    }
+    return VISE_OK;
+}
+
+VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
+    PluginState* st = g_state;
+    g_state = nullptr;
+    if (!st) return;
+
+    if (host) {
+        if (host->unregister_tick && vise_handle_valid(st->h_tick))   host->unregister_tick(host->ctx, st->h_tick);
+        if (host->unregister_hud  && vise_handle_valid(st->h_hud))    host->unregister_hud(host->ctx, st->h_hud);
+        if (host->unregister_key  && vise_handle_valid(st->h_key))    host->unregister_key(host->ctx, st->h_key);
+        if (host->unsubscribe_event) {
+            if (vise_handle_valid(st->h_evt_toggle)) host->unsubscribe_event(host->ctx, st->h_evt_toggle);
+            if (vise_handle_valid(st->h_evt_reset))  host->unsubscribe_event(host->ctx, st->h_evt_reset);
+            if (vise_handle_valid(st->h_evt_preset)) host->unsubscribe_event(host->ctx, st->h_evt_preset);
+        }
+    }
+
+    if (st->engine) st->engine->shutdown();
+    delete st;
+}
