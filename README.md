@@ -9,7 +9,7 @@
 
 ## Requirements
 
-- **Game Build:** Grand Theft Auto VI — Xbox Series build `1.0.2.1` (`game_scarlett_master.exe`, COFF timestamp `0x6AF783D4`)
+- **Game Build:** VISE build profile `1.0.2.1`
 - **Runner:** [VODKA](https://github.com/skuza) (primary target) or any Windows x64 runner hosting VISE
 - **Script Extender:** **VI Script Extender (VISE) `0.9.7` or newer** (ABI `1.4`+)
   - `enable_overlay = true` must be set in your runner's `vise.ini` (enabled by default in VISE `0.9.7+`)

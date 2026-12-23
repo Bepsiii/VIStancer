@@ -5,14 +5,7 @@
 
 namespace vstancer::gta6 {
 
-// Binary-verified identity for GTA VI Xbox Series build 1.0.2.1 (game_scarlett_master.exe)
-constexpr uint32_t kExpectedCoffTimestamp = 0x6AF783D4u;
-constexpr uint64_t kExpectedImageSize     = 184995840ull;
-
-// Native hashes (profiles/natives.1.0.2.1.json)
-constexpr uint64_t kHash_PlayerPedId              = 0x2DFE46C8D8A0DAA1ull; // PLAYER::GET_PLAYER_PED (wait: resolved by name at runtime!)
-
-// Verified RVAs relative to game_scarlett_master.exe image base
+// Verified RVAs relative to target image base (VISE profile 1.0.2.1)
 namespace rva {
 constexpr uint64_t ResolveVehicleFromHandle   = 0x00D35050ull; // CVehicle* (const uint64_t handle[2])
 constexpr uint64_t GetWheelManagerComp        = 0x0515D910ull; // CVehicleWheelManagerComponent* (uint32_t ecsId)
