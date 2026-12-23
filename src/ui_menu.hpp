@@ -71,8 +71,12 @@ private:
     bool     xinput_tried_            = false;
     void*    xinput_fn_               = nullptr;
     bool     sdl_tried_               = false;
+    void*    sdl_was_init_            = nullptr;
+    void*    sdl_lock_joysticks_      = nullptr;
+    void*    sdl_unlock_joysticks_    = nullptr;
     void*    sdl_get_gamepads_        = nullptr;
     void*    sdl_get_from_id_         = nullptr;
+    void*    sdl_gamepad_connected_   = nullptr;
     void*    sdl_get_button_          = nullptr;
     void*    sdl_get_axis_            = nullptr;
     void*    sdl_free_                = nullptr;

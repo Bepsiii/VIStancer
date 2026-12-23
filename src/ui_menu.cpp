@@ -595,12 +595,16 @@ void UiMenu::poll_gamepad(double dt_seconds) {
     // 2. Dynamically resolve SDL3 (already loaded by VODKA for DualSense / DualShock / Switch / Xbox pads)
     if (!sdl_tried_) {
         if (HMODULE sdl = GetModuleHandleA("SDL3.dll")) {
-            sdl_tried_        = true;
-            sdl_get_gamepads_ = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepads"));
-            sdl_get_from_id_  = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadFromID"));
-            sdl_get_button_   = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
-            sdl_get_axis_     = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadAxis"));
-            sdl_free_         = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_free"));
+            sdl_tried_             = true;
+            sdl_was_init_          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_WasInit"));
+            sdl_lock_joysticks_    = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_LockJoysticks"));
+            sdl_unlock_joysticks_  = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_UnlockJoysticks"));
+            sdl_get_gamepads_      = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepads"));
+            sdl_get_from_id_       = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadFromID"));
+            sdl_gamepad_connected_ = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GamepadConnected"));
+            sdl_get_button_        = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadButton"));
+            sdl_get_axis_          = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_GetGamepadAxis"));
+            sdl_free_              = reinterpret_cast<void*>(GetProcAddress(sdl, "SDL_free"));
         }
     }
 
@@ -630,50 +634,71 @@ void UiMenu::poll_gamepad(double dt_seconds) {
     }
 
     // Read already-open SDL3 gamepads (PlayStation DualSense/DualShock, Xbox via SDL3, Switch Pro, etc.)
+    // Guard with SDL_WasInit(SDL_INIT_GAMEPAD) and SDL_LockJoysticks/UnlockJoysticks for full thread safety.
     if (sdl_get_gamepads_ && sdl_get_from_id_ && sdl_get_button_ && sdl_get_axis_ && sdl_free_) {
-        using FnGetGamepads = uint32_t* (__cdecl*)(int* count);
-        using FnGetFromId   = void*     (__cdecl*)(uint32_t instance_id);
-        using FnGetButton   = uint8_t   (__cdecl*)(void* gamepad, int button);
-        using FnGetAxis     = int16_t   (__cdecl*)(void* gamepad, int axis);
-        using FnFree        = void      (__cdecl*)(void* mem);
+        using FnWasInit       = uint32_t  (__cdecl*)(uint32_t flags);
+        using FnVoid          = void      (__cdecl*)();
+        using FnGetGamepads   = uint32_t* (__cdecl*)(int* count);
+        using FnGetFromId     = void*     (__cdecl*)(uint32_t instance_id);
+        using FnConnected     = uint8_t   (__cdecl*)(void* gamepad);
+        using FnGetButton     = uint8_t   (__cdecl*)(void* gamepad, int button);
+        using FnGetAxis       = int16_t   (__cdecl*)(void* gamepad, int axis);
+        using FnFree          = void      (__cdecl*)(void* mem);
 
-        auto fn_list   = reinterpret_cast<FnGetGamepads>(sdl_get_gamepads_);
-        auto fn_fromid = reinterpret_cast<FnGetFromId>(sdl_get_from_id_);
-        auto fn_btn    = reinterpret_cast<FnGetButton>(sdl_get_button_);
-        auto fn_axis   = reinterpret_cast<FnGetAxis>(sdl_get_axis_);
-        auto fn_free   = reinterpret_cast<FnFree>(sdl_free_);
+        constexpr uint32_t kSdlInitGamepad = 0x00002000u;
+        bool sdl_ready = true;
+        if (sdl_was_init_) {
+            auto fn_was_init = reinterpret_cast<FnWasInit>(sdl_was_init_);
+            sdl_ready = (fn_was_init(kSdlInitGamepad) & kSdlInitGamepad) != 0;
+        }
 
-        int count = 0;
-        if (uint32_t* ids = fn_list(&count)) {
-            for (int i = 0; i < count; ++i) {
-                void* gp = fn_fromid(ids[i]);
-                if (!gp) continue;
-                any_pad = true;
-                // SDL3 SDL_GamepadButton indices:
-                // 0=South(A), 1=East(B), 2=West(X), 9=LB, 10=RB, 11=Up, 12=Down, 13=Left, 14=Right
-                if (fn_btn(gp, 0))  cur |= kPadA;
-                if (fn_btn(gp, 1))  cur |= kPadB;
-                if (fn_btn(gp, 2))  cur |= kPadX;
-                if (fn_btn(gp, 9))  cur |= kPadLB;
-                if (fn_btn(gp, 10)) cur |= kPadRB;
-                if (fn_btn(gp, 11)) cur |= kPadUp;
-                if (fn_btn(gp, 12)) cur |= kPadDown;
-                if (fn_btn(gp, 13)) cur |= kPadLeft;
-                if (fn_btn(gp, 14)) cur |= kPadRight;
+        if (sdl_ready) {
+            auto fn_lock   = reinterpret_cast<FnVoid>(sdl_lock_joysticks_);
+            auto fn_unlock = reinterpret_cast<FnVoid>(sdl_unlock_joysticks_);
+            auto fn_list   = reinterpret_cast<FnGetGamepads>(sdl_get_gamepads_);
+            auto fn_fromid = reinterpret_cast<FnGetFromId>(sdl_get_from_id_);
+            auto fn_conn   = reinterpret_cast<FnConnected>(sdl_gamepad_connected_);
+            auto fn_btn    = reinterpret_cast<FnGetButton>(sdl_get_button_);
+            auto fn_axis   = reinterpret_cast<FnGetAxis>(sdl_get_axis_);
+            auto fn_free   = reinterpret_cast<FnFree>(sdl_free_);
 
-                // SDL3 SDL_GamepadAxis: 0=LeftX, 1=LeftY (up is negative), 4=LeftTrigger, 5=RightTrigger
-                int16_t lx = fn_axis(gp, 0);
-                int16_t ly = fn_axis(gp, 1);
-                int16_t lt = fn_axis(gp, 4);
-                int16_t rt = fn_axis(gp, 5);
-                if (lt > 14000) fine   = true;
-                if (rt > 14000) coarse = true;
-                if (lx < -19000) stick_d |= kPadLeft;
-                if (lx >  19000) stick_d |= kPadRight;
-                if (ly < -19000) stick_d |= kPadUp;
-                if (ly >  19000) stick_d |= kPadDown;
+            int count = 0;
+            if (uint32_t* ids = fn_list(&count)) {
+                if (count > 0) {
+                    if (fn_lock) fn_lock();
+                    for (int i = 0; i < count; ++i) {
+                        void* gp = fn_fromid(ids[i]);
+                        if (!gp) continue;
+                        if (fn_conn && !fn_conn(gp)) continue;
+                        any_pad = true;
+                        // SDL3 SDL_GamepadButton indices:
+                        // 0=South(A), 1=East(B), 2=West(X), 9=LB, 10=RB, 11=Up, 12=Down, 13=Left, 14=Right
+                        if (fn_btn(gp, 0))  cur |= kPadA;
+                        if (fn_btn(gp, 1))  cur |= kPadB;
+                        if (fn_btn(gp, 2))  cur |= kPadX;
+                        if (fn_btn(gp, 9))  cur |= kPadLB;
+                        if (fn_btn(gp, 10)) cur |= kPadRB;
+                        if (fn_btn(gp, 11)) cur |= kPadUp;
+                        if (fn_btn(gp, 12)) cur |= kPadDown;
+                        if (fn_btn(gp, 13)) cur |= kPadLeft;
+                        if (fn_btn(gp, 14)) cur |= kPadRight;
+
+                        // SDL3 SDL_GamepadAxis: 0=LeftX, 1=LeftY (up is negative), 4=LeftTrigger, 5=RightTrigger
+                        int16_t lx = fn_axis(gp, 0);
+                        int16_t ly = fn_axis(gp, 1);
+                        int16_t lt = fn_axis(gp, 4);
+                        int16_t rt = fn_axis(gp, 5);
+                        if (lt > 14000) fine   = true;
+                        if (rt > 14000) coarse = true;
+                        if (lx < -19000) stick_d |= kPadLeft;
+                        if (lx >  19000) stick_d |= kPadRight;
+                        if (ly < -19000) stick_d |= kPadUp;
+                        if (ly >  19000) stick_d |= kPadDown;
+                    }
+                    if (fn_unlock) fn_unlock();
+                }
+                fn_free(ids);
             }
-            fn_free(ids);
         }
     }
 
@@ -827,8 +852,8 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     const float ftr_h   = 58.0f * sc;
     const int   max_vis = 12;
 
-    static thread_local std::vector<RowDef> rows;
-    if (rows.capacity() < 24) rows.reserve(24);
+    std::vector<RowDef> rows;
+    rows.reserve(24);
     build_rows(static_cast<int>(tab_local), snap, rows);
     int total_rows = static_cast<int>(rows.size());
 
@@ -949,7 +974,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 76.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 68.0f * sc, 0.068f, 0.048f, 0.115f, 0.96f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.5f * sc, 68.0f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 2.0f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.0  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.1  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 27.0f * sc, "Disclaimer: Independent GTA VI mod by Bepsi.", 12.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 44.0f * sc, "Not affiliated with or endorsed by the original VStancer team.", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
     } else {

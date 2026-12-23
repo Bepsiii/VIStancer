@@ -4,6 +4,17 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.0.1] - 2026-12-23
+
+### Fixed
+- **VISE 0.9.8+ Launch Hang:** Added a 60-tick (~2 s) boot-settle guard and clamped `dt_seconds` so `VIStancer` waits for GTA VI to finish spawning and VISE's script-thread bridge to settle before touching game natives, vehicle memory, XInput, or SDL3.
+- **Thread-Safe SDL3 Gamepad Polling:** Guarded SDL3 gamepad reads with `SDL_WasInit(SDL_INIT_GAMEPAD)`, `SDL_LockJoysticks()` / `SDL_UnlockJoysticks()`, and `SDL_GamepadConnected()`.
+- **Eliminated `.tls` Section:** Removed dynamic `thread_local` storage from the HUD render path for a cleaner, zero-TLS PE binary.
+
+### Improved
+- **Stronger In-Game Typography & Contrast:** Upgraded overlay font weights (`Semibold`/`Bold`), added a crisp 1 px drop-shadow on all text, and increased panel/row opacity so text stays razor-sharp against bright daylight skies and HDR scenes.
+- **Startup Diagnostics:** Added one-shot lifecycle logs (`First script tick received`, `World settled`, `Overlay HUD attached`) to `vise.log`.
+
 ## [1.0.0] - 2026-12-23
 
 ### Added

@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -24,6 +25,8 @@ struct PluginState {
     vise_handle_t                   h_evt_toggle{};
     vise_handle_t                   h_evt_reset{};
     vise_handle_t                   h_evt_preset{};
+    uint64_t                        tick_count = 0;
+    bool                            hud_seen   = false;
 };
 
 PluginState* g_state = nullptr;
@@ -47,6 +50,31 @@ static std::string resolve_plugin_dir() {
 static void VISE_CALL cb_tick(void* user, double dt_seconds) {
     auto* st = static_cast<PluginState*>(user);
     if (!st || !st->engine || !st->menu) return;
+
+    // Clamp dt so a large first-tick or loading hitch delta never trips timers immediately
+    if (!std::isfinite(dt_seconds) || dt_seconds < 0.0) dt_seconds = 0.0;
+    if (dt_seconds > 0.1) dt_seconds = 0.1;
+
+    // Boot-settle guard: let GTA VI finish spawning the world and VISE finish locking
+    // onto its rich script-thread bridge before calling natives, game memory, or SDL3.
+    ++st->tick_count;
+    if (st->tick_count == 1) {
+        if (st->host && st->host->log) {
+            st->host->log(st->host->ctx, VISE_LOG_INFO,
+                sv("[VIStancer] First script tick received; waiting for world settle..."));
+        }
+        return;
+    }
+    if (st->tick_count < 60) {
+        return;
+    }
+    if (st->tick_count == 60) {
+        if (st->host && st->host->log) {
+            st->host->log(st->host->ctx, VISE_LOG_INFO,
+                sv("[VIStancer] World settled; live vehicle & input loop active"));
+        }
+    }
+
     st->menu->tick_input(dt_seconds);
     st->engine->on_tick(dt_seconds);
 }
@@ -54,6 +82,13 @@ static void VISE_CALL cb_tick(void* user, double dt_seconds) {
 static void VISE_CALL cb_hud(void* user, const vise_draw_api_v1* draw) {
     auto* st = static_cast<PluginState*>(user);
     if (!st || !st->menu) return;
+    if (!st->hud_seen) {
+        st->hud_seen = true;
+        if (st->host && st->host->log) {
+            st->host->log(st->host->ctx, VISE_LOG_INFO,
+                sv("[VIStancer] Overlay HUD attached"));
+        }
+    }
     st->menu->render(draw);
 }
 
@@ -102,7 +137,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     info->abi_major = VISE_ABI_MAJOR;
     info->abi_minor = host->abi_minor;
     info->name      = sv("VIStancer");
-    info->version   = sv("1.0.0");
+    info->version   = sv("1.0.1");
     info->author    = sv("Bepsi");
 
     auto* st = new PluginState();
@@ -132,7 +167,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
     if (host->log) {
         host->log(host->ctx, VISE_LOG_INFO,
-            sv("[VIStancer] Loaded v1.0.0 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
+            sv("[VIStancer] Loaded v1.0.1 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
     }
     return VISE_OK;
 }
