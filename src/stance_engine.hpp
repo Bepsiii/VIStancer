@@ -40,6 +40,7 @@ struct UiTelemetrySnapshot {
     bool                 controls_locked    = false;
     AccentColor          accent_color       = AccentColor::Magenta;
     HotkeyBinding        menu_key           = { 0xDB, MOD_CTRL };
+    PadBinding           pad_menu_bind      = { static_cast<uint16_t>(PAD_LB | PAD_DOWN) };
     char                 status_message[96]{};
     double               toast_timer_s      = 0.0;
     char                 toast_text[160]{};
@@ -95,6 +96,10 @@ public:
     uint32_t      toggle_vk() const { return menu_key_.vk; }
     HotkeyBinding menu_key() const;
     void          set_menu_key(HotkeyBinding b);
+    PadBinding    pad_menu_bind() const;
+    uint16_t      pad_menu_bind_mask() const noexcept { return pad_bind_atomic_.load(std::memory_order_relaxed); }
+    void          set_pad_menu_bind(PadBinding b);
+    void          cycle_pad_menu_bind(int dir);
     AccentColor   accent_color() const;
     void          cycle_accent_color(int dir);
     OverlayMode   overlay_mode() const noexcept { return overlay_mode_; }
@@ -159,6 +164,7 @@ private:
     std::atomic<bool> in_vehicle_atomic_{ false };
     std::atomic<bool> lock_controls_atomic_{ true };
     std::atomic<bool> has_car_presets_to_apply_{ false };
+    std::atomic<uint16_t> pad_bind_atomic_{ static_cast<uint16_t>(PAD_LB | PAD_DOWN) };
     bool              we_set_menu_open_       = false;
     bool              we_set_input_capture_   = false;
     bool              we_set_xinput_suppress_ = false;
@@ -190,6 +196,7 @@ private:
 
     // Config
     HotkeyBinding menu_key_         = { 0xDB, MOD_CTRL }; // Ctrl+[ default (live-rebindable to any key/combo)
+    PadBinding    pad_menu_bind_    = { static_cast<uint16_t>(PAD_LB | PAD_DOWN) }; // LB+Down default
     AccentColor   accent_color_     = AccentColor::Magenta;
     OverlayMode   overlay_mode_     = OverlayMode::External;
     bool          auto_apply_cars_  = true;

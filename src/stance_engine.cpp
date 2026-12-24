@@ -186,6 +186,7 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
     {
         std::lock_guard<std::mutex> lk(mtx_);
         lock_controls_atomic_.store(lock_controls_, std::memory_order_relaxed);
+        pad_bind_atomic_.store(pad_menu_bind_.mask, std::memory_order_relaxed);
         update_auto_apply_flag_locked();
     }
 
@@ -1041,6 +1042,7 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.controls_locked   = controls_locked_.load(std::memory_order_relaxed);
     snap.accent_color      = accent_color_;
     snap.menu_key          = menu_key_;
+    snap.pad_menu_bind     = pad_menu_bind_;
     std::snprintf(snap.status_message, sizeof(snap.status_message), "%s", status_message_.c_str());
     snap.toast_timer_s     = toast_timer_s_;
     std::snprintf(snap.toast_text, sizeof(snap.toast_text), "%s", toast_text_.c_str());
@@ -1278,6 +1280,8 @@ void StanceEngine::load_config_ini() {
         std::string v = trim(line.substr(eq + 1));
         if (k == "menu_key") {
             menu_key_ = parse_hotkey_string(v, menu_key_);
+        } else if (k == "pad_menu_bind") {
+            pad_menu_bind_ = parse_pad_binding(v, pad_menu_bind_);
         } else if (k == "toggle_vk") {
             unsigned long vk = std::strtoul(v.c_str(), nullptr, 0);
             if (vk >= 0x08 && vk <= 0xFE) menu_key_ = { static_cast<uint32_t>(vk), MOD_NONE };
@@ -1315,6 +1319,33 @@ void StanceEngine::set_menu_key(HotkeyBinding b) {
     show_toast("Menu Hotkey set to " + format_hotkey(b), 2.4);
 }
 
+PadBinding StanceEngine::pad_menu_bind() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return pad_menu_bind_;
+}
+
+void StanceEngine::set_pad_menu_bind(PadBinding b) {
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        pad_menu_bind_ = b;
+        pad_bind_atomic_.store(b.mask, std::memory_order_relaxed);
+    }
+    save_config_ini(true);
+    show_toast("Controller Bind set to " + format_pad_binding(b), 2.4);
+}
+
+void StanceEngine::cycle_pad_menu_bind(int dir) {
+    PadBinding next{};
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        next = cycle_pad_preset(pad_menu_bind_, dir);
+        pad_menu_bind_ = next;
+        pad_bind_atomic_.store(next.mask, std::memory_order_relaxed);
+    }
+    save_config_ini(true);
+    show_toast("Controller Bind: " + format_pad_binding(next), 2.0);
+}
+
 AccentColor StanceEngine::accent_color() const {
     std::lock_guard<std::mutex> lk(mtx_);
     return accent_color_;
@@ -1338,11 +1369,13 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.2.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.3.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
-        out << "# Menu open/close hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";
+        out << "# Menu open/close keyboard hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";
         out << "menu_key = " << format_hotkey(menu_key_) << "\n";
+        out << "# Controller open/close combo (rebindable live in SETTINGS; e.g. LB+Down, RB+Left, LB+RB, L3+R3, Disabled)\n";
+        out << "pad_menu_bind = " << format_pad_binding(pad_menu_bind_) << "\n";
         out << "# UI accent colour: cyan | magenta | amber | white | mint | red | blue | violet\n";
         out << "accent_color = " << accent_info(accent_color_).token << "\n";
         out << "# Overlay backend: external (recommended, Frame-Gen safe) or vise_hud (in-process DX12)\n";

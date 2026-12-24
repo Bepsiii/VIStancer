@@ -64,6 +64,9 @@ private:
     int      selected_row_    = 0;
     int      scroll_offset_   = 0;
     bool     capturing_hotkey_= false;
+    bool     capturing_pad_   = false;
+    bool     pad_capture_armed_ = false;
+    uint16_t pad_capture_peak_  = 0;
 
     // Keyboard repeat state
     bool     held_left_     = false;

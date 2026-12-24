@@ -1,4 +1,4 @@
-# VIStancer v1.2.1
+# VIStancer v1.3.0
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -21,7 +21,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Download **`VIStancer-v1.2.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
+1. Download **`VIStancer-v1.3.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -76,7 +76,7 @@
 
 ### 5. Overhauled Carbon Black UI & Live Hotkey Rebinding (`SETTINGS` Tab)
 - **Compact Carbon Black Glass (`460px`):** Mild transparency (`85%`) with crisp white text, refined Regular/Semibold typography, right-edge scrollbar, and **8 live-switchable accent colours** (`Vice Magenta`, `Electric Cyan`, `Sunset Amber`, `Ice White`, `Emerald Mint`, `Crimson Red`, `Cobalt Blue`, `Royal Violet`) auto-saved to `VIStancer.ini`.
-- **Live Press-Any-Key Hotkey Rebinding:** Press `Enter` on `Menu Open / Close Hotkey` inside **SETTINGS** and press any key or `Ctrl`/`Shift`/`Alt` combo live in-game (`Esc` cancels).
+- **Live Press-Any-Key & Controller Rebinding:** Rebind both your **Keyboard Menu Hotkey** (`Ctrl + [` default) and **Controller Menu Bind** (`LB + Down` / `L1 + Down` default — supports single buttons, any multi-button combo, 11 quick presets, or `Disabled`) directly inside **SETTINGS** (`Esc` cancels), auto-saved to `VIStancer.ini`.
 - **Camera-Friendly Control Lock:** Blocks driving, actions, phone, and pause menu while VIStancer is open — **while keeping Mouse and Right Stick camera orbit 100% free** so you can inspect fitment from any angle.
 - **Frame-Generation & Multi-Plugin Safe:** External Direct2D + DirectWrite overlay with cached brushes, zero DX12 `Present` hooks, and chained lock-free `WH_KEYBOARD_LL` keyboard input so VIStancer runs seamlessly alongside [VIInversePower](https://github.com/Bepsiii/VIInversePower) and other external-overlay VISE plugins.
 
@@ -89,7 +89,7 @@
 
 | Action | Keyboard | Xbox Controller | PlayStation (SDL3) |
 |---|---|---|---|
-| **Open / Close Menu** | `Ctrl + [` *(rebindable in SETTINGS)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
+| **Open / Close Menu** | `Ctrl + [` *(rebindable in SETTINGS)* | `LB + D-Pad Down` *(rebindable in SETTINGS)* | `L1 + D-Pad Down` *(rebindable in SETTINGS)* |
 | **Switch Tabs** | `Q` / `E` or `Tab` | `LB` / `RB` | `L1` / `R1` |
 | **Navigate Rows** | `Up` / `Down` or Num `8` / `2` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
 | **Adjust Slider** | `Left` / `Right` or Num `4` / `6` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
@@ -107,6 +107,7 @@
 ```ini
 [vistancer]
 menu_key = Ctrl+[
+pad_menu_bind = LB+Down
 accent_color = magenta
 overlay_mode = external
 auto_apply_cars = true
@@ -115,7 +116,8 @@ lock_sidewall = true
 lock_controls = true
 ```
 
-- **`menu_key`:** Any key or modifier combo (default `Ctrl+[`; also rebindable live inside the **SETTINGS** tab, e.g. `F7`, `Ctrl+F7`, `Ctrl+[`, `Insert`). Backwards-compatible with legacy `toggle_vk`.
+- **`menu_key`:** Any keyboard key or modifier combo (default `Ctrl+[`; rebindable live in **SETTINGS**, backwards-compatible with legacy `toggle_vk`).
+- **`pad_menu_bind`:** Any single controller button, multi-button combo (`LB+Down`, `RB+Left`, `LB+RB`, `L3+R3`, `Back+Down`, etc.), or `Disabled` (rebindable live in **SETTINGS** via Left/Right preset cycling or Enter/A live capture).
 - **`accent_color`:** `cyan`, `magenta`, `amber`, `white`, `mint`, `red`, `blue`, or `violet` (live-switchable in **SETTINGS**).
 - **`overlay_mode`:** `external` *(default — Frame-Generation-safe transparent Direct2D/DirectWrite overlay)* or `vise_hud` *(in-process VISE DX12 HUD hook for exclusive fullscreen or ReShade)*.
 
@@ -134,7 +136,7 @@ VIStancer subscribes to three VISE host events:
 
 - **Menu doesn't appear when pressing `Ctrl + [`:**
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.2.1 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.3.0 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.

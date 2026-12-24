@@ -81,6 +81,135 @@ struct HotkeyBinding {
     bool valid() const noexcept { return vk != 0; }
 };
 
+// Standard XInput / SDL3-normalized gamepad button bitmask
+enum PadBit : uint16_t {
+    PAD_UP    = 0x0001u,
+    PAD_DOWN  = 0x0002u,
+    PAD_LEFT  = 0x0004u,
+    PAD_RIGHT = 0x0008u,
+    PAD_START = 0x0010u,
+    PAD_BACK  = 0x0020u,
+    PAD_L3    = 0x0040u,
+    PAD_R3    = 0x0080u,
+    PAD_LB    = 0x0100u,
+    PAD_RB    = 0x0200u,
+    PAD_A     = 0x1000u,
+    PAD_B     = 0x2000u,
+    PAD_X     = 0x4000u,
+    PAD_Y     = 0x8000u,
+};
+
+struct PadBinding {
+    uint16_t mask = static_cast<uint16_t>(PAD_LB | PAD_DOWN); // Default: LB + Down (L1 + D-Pad Down)
+
+    bool enabled() const noexcept { return mask != 0; }
+};
+
+inline std::string format_pad_binding(PadBinding b) {
+    if (b.mask == 0) return "Disabled";
+    struct Entry { uint16_t bit; const char* name; };
+    static constexpr Entry kOrder[] = {
+        { PAD_LB,    "LB"    },
+        { PAD_RB,    "RB"    },
+        { PAD_BACK,  "Back"  },
+        { PAD_START, "Start" },
+        { PAD_L3,    "L3"    },
+        { PAD_R3,    "R3"    },
+        { PAD_UP,    "Up"    },
+        { PAD_DOWN,  "Down"  },
+        { PAD_LEFT,  "Left"  },
+        { PAD_RIGHT, "Right" },
+        { PAD_A,     "A"     },
+        { PAD_B,     "B"     },
+        { PAD_X,     "X"     },
+        { PAD_Y,     "Y"     },
+    };
+    std::string out;
+    for (const auto& e : kOrder) {
+        if (b.mask & e.bit) {
+            if (!out.empty()) out += "+";
+            out += e.name;
+        }
+    }
+    return out.empty() ? "Disabled" : out;
+}
+
+inline PadBinding parse_pad_binding(const std::string& raw, PadBinding fallback) noexcept {
+    auto trim_s = [](const std::string& in) {
+        size_t a = 0;
+        while (a < in.size() && (in[a] == ' ' || in[a] == '\t' || in[a] == '\r' || in[a] == '\n')) ++a;
+        size_t b = in.size();
+        while (b > a && (in[b - 1] == ' ' || in[b - 1] == '\t' || in[b - 1] == '\r' || in[b - 1] == '\n')) --b;
+        return in.substr(a, b - a);
+    };
+    auto lower_s = [](std::string in) {
+        for (char& ch : in) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return in;
+    };
+
+    std::string cleaned = lower_s(trim_s(raw));
+    if (cleaned.empty()) return fallback;
+    if (cleaned == "none" || cleaned == "off" || cleaned == "disabled" || cleaned == "0") {
+        return PadBinding{ 0 };
+    }
+
+    uint16_t mask = 0;
+    size_t pos = 0;
+    while (pos <= cleaned.size()) {
+        size_t plus = cleaned.find('+', pos);
+        std::string tok = trim_s(plus == std::string::npos ? cleaned.substr(pos) : cleaned.substr(pos, plus - pos));
+        if      (tok == "lb" || tok == "l1")                                    mask |= PAD_LB;
+        else if (tok == "rb" || tok == "r1")                                    mask |= PAD_RB;
+        else if (tok == "back" || tok == "view" || tok == "select" || tok == "share" || tok == "create") mask |= PAD_BACK;
+        else if (tok == "start" || tok == "menu" || tok == "options")           mask |= PAD_START;
+        else if (tok == "l3" || tok == "ls")                                    mask |= PAD_L3;
+        else if (tok == "r3" || tok == "rs")                                    mask |= PAD_R3;
+        else if (tok == "up" || tok == "dpadup" || tok == "dpad_up")            mask |= PAD_UP;
+        else if (tok == "down" || tok == "dpaddown" || tok == "dpad_down")      mask |= PAD_DOWN;
+        else if (tok == "left" || tok == "dpadleft" || tok == "dpad_left")      mask |= PAD_LEFT;
+        else if (tok == "right" || tok == "dpadright" || tok == "dpad_right")   mask |= PAD_RIGHT;
+        else if (tok == "a" || tok == "cross")                                  mask |= PAD_A;
+        else if (tok == "b" || tok == "circle")                                 mask |= PAD_B;
+        else if (tok == "x" || tok == "square")                                 mask |= PAD_X;
+        else if (tok == "y" || tok == "triangle")                               mask |= PAD_Y;
+        else if (!tok.empty()) {
+            char* endp = nullptr;
+            unsigned long num = std::strtoul(tok.c_str(), &endp, 0);
+            if (endp && *endp == '\0' && num > 0 && num <= 0xFFFFul) {
+                mask |= static_cast<uint16_t>(num & 0xF3FFu);
+            }
+        }
+        if (plus == std::string::npos) break;
+        pos = plus + 1;
+    }
+    return mask != 0 ? PadBinding{ mask } : fallback;
+}
+
+inline PadBinding cycle_pad_preset(PadBinding cur, int dir) noexcept {
+    static constexpr uint16_t kPresets[] = {
+        static_cast<uint16_t>(PAD_LB | PAD_DOWN),   // LB+Down (default)
+        static_cast<uint16_t>(PAD_LB | PAD_UP),     // LB+Up
+        static_cast<uint16_t>(PAD_LB | PAD_LEFT),   // LB+Left
+        static_cast<uint16_t>(PAD_LB | PAD_RIGHT),  // LB+Right
+        static_cast<uint16_t>(PAD_RB | PAD_DOWN),   // RB+Down
+        static_cast<uint16_t>(PAD_RB | PAD_UP),     // RB+Up
+        static_cast<uint16_t>(PAD_RB | PAD_LEFT),   // RB+Left
+        static_cast<uint16_t>(PAD_RB | PAD_RIGHT),  // RB+Right
+        static_cast<uint16_t>(PAD_LB | PAD_RB),     // LB+RB
+        static_cast<uint16_t>(PAD_L3 | PAD_R3),     // L3+R3
+        static_cast<uint16_t>(PAD_BACK | PAD_DOWN), // Back+Down
+        0u                                          // Disabled
+    };
+    constexpr int n = static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
+    int idx = -1;
+    for (int i = 0; i < n; ++i) {
+        if (kPresets[i] == cur.mask) { idx = i; break; }
+    }
+    if (idx < 0) idx = (dir >= 0) ? 0 : (n - 1);
+    else idx = (idx + (dir >= 0 ? 1 : -1) + n) % n;
+    return PadBinding{ kPresets[idx] };
+}
+
 inline std::string format_hotkey(HotkeyBinding b) {
     if (!b.valid()) return "None";
     std::string s;

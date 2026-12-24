@@ -4,6 +4,14 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.3.0] - 2026-12-24
+
+### Added
+- **Customizable Controller Menu Bind (`SETTINGS` tab & `VIStancer.ini`):**
+  - Rebind the controller open/close trigger live in-game — press **Left / Right** to cycle 12 built-in combos (`LB+Down`, `LB+Up`, `LB+Left`, `LB+Right`, `RB+Down`, `RB+Up`, `RB+Left`, `RB+Right`, `LB+RB`, `L3+R3`, `Back+Down`, or `Disabled`), **or press Enter / A** to hold and bind **any single button or multi-button combo** on your Xbox (XInput) or PlayStation/Switch (SDL3) controller.
+  - Auto-saved to `VIStancer.ini` as human-readable `pad_menu_bind = LB+Down` (and `Reset Binds to Defaults` restores both `Ctrl+[` and `LB+Down`).
+- **Full 14-Button SDL3 Gamepad Support:** Added `Y`/`Triangle`, `Back`/`View`/`Share`, `Start`/`Options`, `L3`, and `R3` decoding to the SDL3 DualSense/DualShock/Switch polling path alongside XInput.
+
 ## [1.2.1] - 2026-12-24
 
 ### Fixed
