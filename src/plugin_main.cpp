@@ -1,4 +1,5 @@
 #include <vise.h>
+#include "external_overlay.hpp"
 #include "stance_engine.hpp"
 #include "ui_menu.hpp"
 
@@ -16,17 +17,19 @@ namespace {
 HMODULE g_module = nullptr;
 
 struct PluginState {
-    const vise_host_api_v1*         host = nullptr;
-    std::unique_ptr<vstancer::StanceEngine> engine;
-    std::unique_ptr<vstancer::UiMenu>       menu;
-    vise_handle_t                   h_tick{};
-    vise_handle_t                   h_hud{};
-    vise_handle_t                   h_key{};
-    vise_handle_t                   h_evt_toggle{};
-    vise_handle_t                   h_evt_reset{};
-    vise_handle_t                   h_evt_preset{};
-    uint64_t                        tick_count = 0;
-    bool                            hud_seen   = false;
+    const vise_host_api_v1*                    host = nullptr;
+    std::unique_ptr<vstancer::StanceEngine>    engine;
+    std::unique_ptr<vstancer::UiMenu>          menu;
+    std::unique_ptr<vstancer::ExternalOverlay> ext_overlay;
+    bool                                       use_external_overlay = true;
+    vise_handle_t                              h_tick{};
+    vise_handle_t                              h_hud{};
+    vise_handle_t                              h_key{};
+    vise_handle_t                              h_evt_toggle{};
+    vise_handle_t                              h_evt_reset{};
+    vise_handle_t                              h_evt_preset{};
+    uint64_t                                   tick_count = 0;
+    bool                                       hud_seen   = false;
 };
 
 PluginState* g_state = nullptr;
@@ -70,6 +73,9 @@ static void VISE_CALL cb_tick(void* user, double dt_seconds) {
     }
     if (st->tick_count == 60) {
         st->menu->start_pad_thread();
+        if (st->use_external_overlay && st->ext_overlay) {
+            st->ext_overlay->start(st->host);
+        }
         if (st->host && st->host->log) {
             st->host->log(st->host->ctx, VISE_LOG_INFO,
                 sv("[VIStancer] World settled; live vehicle & async input loop active"));
@@ -138,7 +144,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     info->abi_major = VISE_ABI_MAJOR;
     info->abi_minor = host->abi_minor;
     info->name      = sv("VIStancer");
-    info->version   = sv("1.0.2");
+    info->version   = sv("1.1.0");
     info->author    = sv("Bepsi");
 
     auto* st = new PluginState();
@@ -148,15 +154,22 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
     std::string plugin_dir = resolve_plugin_dir();
     st->engine->init(host, plugin_dir);
+    st->use_external_overlay = (st->engine->overlay_mode() == vstancer::OverlayMode::External);
 
     if (host->register_tick) {
         host->register_tick(host->ctx, &cb_tick, st, &st->h_tick);
     }
-    if (host->register_hud) {
-        host->register_hud(host->ctx, &cb_hud, st, &st->h_hud);
-    }
-    if (host->register_key) {
-        host->register_key(host->ctx, &cb_key, st, &st->h_key);
+    if (st->use_external_overlay) {
+        // Frame-Gen Safe Mode: do NOT call host->register_hud so VISE leaves DXGI Present &
+        // D3D12 ExecuteCommandLists completely unpatched (AMD FSR FG / DLSS-G / XeSS-FG stay untouched!)
+        st->ext_overlay = std::make_unique<vstancer::ExternalOverlay>(*st->menu);
+    } else {
+        if (host->register_hud) {
+            host->register_hud(host->ctx, &cb_hud, st, &st->h_hud);
+        }
+        if (host->register_key) {
+            host->register_key(host->ctx, &cb_key, st, &st->h_key);
+        }
     }
     if (host->subscribe_event) {
         host->subscribe_event(host->ctx, sv("vistancer:toggle"), &cb_evt_toggle, st, &st->h_evt_toggle);
@@ -168,7 +181,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
     if (host->log) {
         host->log(host->ctx, VISE_LOG_INFO,
-            sv("[VIStancer] Loaded v1.0.2 by Bepsi (not affiliated with the original VStancer team) - Press F6 (or LB/L1 + D-Pad Down) to open"));
+            sv(st->use_external_overlay
+                ? "[VIStancer] Loaded v1.1.0 by Bepsi (external Frame-Gen-safe overlay; not affiliated with the original VStancer team) - Press F7 (or LB/L1 + D-Pad Down) to open"
+                : "[VIStancer] Loaded v1.1.0 by Bepsi (in-process VISE HUD; not affiliated with the original VStancer team) - Press F7 (or LB/L1 + D-Pad Down) to open"));
     }
     return VISE_OK;
 }
@@ -189,7 +204,8 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
         }
     }
 
-    if (st->menu)   st->menu->shutdown();
-    if (st->engine) st->engine->shutdown();
+    if (st->ext_overlay) st->ext_overlay->shutdown();
+    if (st->menu)        st->menu->shutdown();
+    if (st->engine)      st->engine->shutdown();
     delete st;
 }

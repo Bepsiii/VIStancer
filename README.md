@@ -1,4 +1,4 @@
-# VIStancer v1.0.2
+# VIStancer v1.1.0
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -12,9 +12,9 @@
 - **Game Build:** VISE build profile `1.0.2.1`
 - **Runner:** Works with **VODKA** or **any Windows x64 / Linux Proton runner** running VISE `0.9.7+` (all runner-specific helpers such as `SDL3.dll` and `ViceHook.dll` are probed dynamically at runtime with clean fallbacks)
 - **Script Extender:** **VI Script Extender (VISE) `0.9.7` or newer** (ABI `1.4`+)
-  - `enable_overlay = true` must be set in your runner's `vise.ini` (enabled by default in VISE `0.9.7+`)
+  - Runs in **Frame-Generation Safe Mode** by default (`overlay_mode = external`), leaving AMD FSR Frame Generation, NVIDIA DLSS-G, and Intel XeSS-FG untouched (`enable_overlay = true` is only needed if you switch to `overlay_mode = vise_hud`)
 - **OS:** Windows 10 / 11 (64-bit)
-- **External Dependencies:** **None** — statically linked (`/MT`), imports `KERNEL32.dll` only (no Visual C++ Redistributable required and zero conflict with VISE's `xinput1_4.dll` proxy)
+- **External Dependencies:** **None** — statically linked (`/MT`), standard Windows system DLLs only (`KERNEL32`, `USER32`, `GDI32`; `d2d1.dll` / `dwrite.dll` loaded on demand, no Visual C++ Redistributable required and zero conflict with VISE's `xinput1_4.dll` proxy)
 
 ---
 
@@ -87,7 +87,7 @@
 
 | Action | Keyboard | Xbox Controller | PlayStation (SDL3) |
 |---|---|---|---|
-| **Open / Close Menu** | `F6` *(configurable)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
+| **Open / Close Menu** | `F7` *(configurable)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
 | **Switch Tabs** | `Q` / `E` or `Tab` | `LB` / `RB` | `L1` / `R1` |
 | **Navigate Rows** | `Up` / `Down` or Num `8` / `2` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
 | **Adjust Slider** | `Left` / `Right` or Num `4` / `6` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
@@ -95,7 +95,7 @@
 | **Fast Step (3.0x)** | Hold `Ctrl` | Hold `RT` | Hold `R2` |
 | **Reset Selected Slider** | `R` | `X` | `Square` |
 | **Accept / Toggle** | `Enter` / `Space` / Num `5` | `A` | `Cross` |
-| **Close Menu** | `Backspace` / `Esc` / `F6` | `B` | `Circle` |
+| **Close Menu** | `Backspace` / `Esc` / `F7` | `B` | `Circle` |
 | **Orbit Camera** | `Mouse` | `Right Stick` | `Right Stick` |
 
 ---
@@ -104,14 +104,16 @@
 
 ```ini
 [vistancer]
-toggle_vk = 0x75
+toggle_vk = 0x76
+overlay_mode = external
 auto_apply_cars = true
 auto_apply_models = true
 lock_sidewall = false
 lock_controls = true
 ```
 
-Common `toggle_vk` values: `0x74` (`F5`), `0x75` (`F6`), `0x76` (`F7`), `0x77` (`F8`), `0x78` (`F9`), `0x79` (`F10`), `0x2D` (`Insert`), `0x24` (`Home`).
+- **`overlay_mode`:** `external` *(default — Frame-Generation-safe transparent Direct2D/DirectWrite overlay)* or `vise_hud` *(in-process VISE DX12 HUD hook for exclusive fullscreen or ReShade)*.
+- **Common `toggle_vk` values:** `0x76` (`F7`, default — avoids VODKA's `F5`/`F6`/`F8` hotkeys), `0x78` (`F9`), `0x79` (`F10`), `0x7A` (`F11`), `0x24` (`Home`).
 
 ---
 
@@ -126,9 +128,9 @@ VIStancer subscribes to three VISE host events:
 
 ## Troubleshooting
 
-- **Menu doesn't appear when pressing `F6`:**
-  1. Confirm VISE is enabled in VODKA (**Mods → VISE**) and `enable_overlay = true` is in `vise.ini`.
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.0.2 by Bepsi` and `Verified GTA VI 1.0.2.1`.
+- **Menu doesn't appear when pressing `F7`:**
+  1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.1.0 by Bepsi` and `Verified GTA VI 1.0.2.1`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `LIVE INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.

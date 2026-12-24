@@ -1,7 +1,7 @@
 param(
     [switch]$Install,
     [switch]$Package,
-    [string]$Version = "1.0.2",
+    [string]$Version = "1.1.0",
     [string]$VodkaDir = ""
 )
 
@@ -34,9 +34,9 @@ rc.exe /nologo /fo "$outDir\version.res" "$srcDir\version.rc"
 if errorlevel 1 exit /b 1
 cl.exe /nologo /std:c++20 /O2 /Oi /Ot /GL /Gw /Gy /DNDEBUG /MT /W4 /WX- /DNOMINMAX /I"$sdkInc" /I"$srcDir" /Fo"$outDir\\" /Fd"$outDir\vc.pdb" /c /EHa "$srcDir\gta6_seh.cpp"
 if errorlevel 1 exit /b 1
-cl.exe /nologo /std:c++20 /O2 /Oi /Ot /GL /Gw /Gy /DNDEBUG /MT /W4 /WX- /DNOMINMAX /I"$sdkInc" /I"$srcDir" /Fo"$outDir\\" /Fd"$outDir\vc.pdb" /c /EHsc "$srcDir\stance_engine.cpp" "$srcDir\ui_menu.cpp" "$srcDir\plugin_main.cpp"
+cl.exe /nologo /std:c++20 /O2 /Oi /Ot /GL /Gw /Gy /DNDEBUG /MT /W4 /WX- /DNOMINMAX /I"$sdkInc" /I"$srcDir" /Fo"$outDir\\" /Fd"$outDir\vc.pdb" /c /EHsc "$srcDir\stance_engine.cpp" "$srcDir\ui_menu.cpp" "$srcDir\external_overlay.cpp" "$srcDir\plugin_main.cpp"
 if errorlevel 1 exit /b 1
-link.exe /nologo /DLL /MACHINE:X64 /LTCG /OPT:REF /OPT:ICF /OUT:"$outAsi" "$outDir\gta6_seh.obj" "$outDir\stance_engine.obj" "$outDir\ui_menu.obj" "$outDir\plugin_main.obj" "$outDir\version.res" kernel32.lib user32.lib
+link.exe /nologo /DLL /MACHINE:X64 /LTCG /OPT:REF /OPT:ICF /OUT:"$outAsi" "$outDir\gta6_seh.obj" "$outDir\stance_engine.obj" "$outDir\ui_menu.obj" "$outDir\external_overlay.obj" "$outDir\plugin_main.obj" "$outDir\version.res" kernel32.lib user32.lib gdi32.lib
 if errorlevel 1 exit /b 1
 "@
 

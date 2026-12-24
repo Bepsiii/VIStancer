@@ -1,8 +1,8 @@
 #include <winver.h>
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,2,0
- PRODUCTVERSION 1,0,2,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Bepsi"
             VALUE "FileDescription",  "VIStancer - Full Suspension, Wheel & Stance Tuner for GTA VI (VISE)"
-            VALUE "FileVersion",      "1.0.2.0"
+            VALUE "FileVersion",      "1.1.0.0"
             VALUE "InternalName",     "VIStancer"
             VALUE "LegalCopyright",   "Copyright (c) 2026 Bepsi. Independent mod - not affiliated with the original VStancer team."
             VALUE "OriginalFilename", "VIStancer.asi"
             VALUE "ProductName",      "VIStancer"
-            VALUE "ProductVersion",   "1.0.2"
+            VALUE "ProductVersion",   "1.1.0"
         END
     END
     BLOCK "VarFileInfo"

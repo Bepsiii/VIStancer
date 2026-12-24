@@ -1230,6 +1230,12 @@ void StanceEngine::load_config_ini() {
         if (k == "toggle_vk") {
             unsigned long vk = std::strtoul(v.c_str(), nullptr, 0);
             if (vk >= 0x08 && vk <= 0xFE) toggle_vk_ = static_cast<uint32_t>(vk);
+        } else if (k == "overlay_mode") {
+            if (v == "vise_hud" || v == "dx12" || v == "inprocess" || v == "internal") {
+                overlay_mode_ = OverlayMode::ViseHud;
+            } else {
+                overlay_mode_ = OverlayMode::External;
+            }
         } else if (k == "auto_apply_cars") {
             auto_apply_cars_ = (v == "1" || v == "true" || v == "True");
         } else if (k == "auto_apply_models") {
@@ -1251,10 +1257,12 @@ void StanceEngine::save_config_ini(bool async) {
         out << "# VIStancer by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
-        out << "# Virtual-Key code to toggle menu (0x75 = F6, 0x76 = F7, 0x78 = F9)\n";
+        out << "# Virtual-Key code to toggle menu (0x76 = F7 default, 0x78 = F9, 0x79 = F10; F6 is VODKA cursor lock)\n";
         char hexvk[16];
         std::snprintf(hexvk, sizeof(hexvk), "0x%02X", toggle_vk_);
         out << "toggle_vk = " << hexvk << "\n";
+        out << "# Overlay backend: external (recommended, Frame-Gen safe) or vise_hud (in-process DX12)\n";
+        out << "overlay_mode = " << (overlay_mode_ == OverlayMode::ViseHud ? "vise_hud" : "external") << "\n";
         out << "auto_apply_cars = " << (auto_apply_cars_ ? "true" : "false") << "\n";
         out << "auto_apply_models = " << (auto_apply_models_ ? "true" : "false") << "\n";
         out << "lock_sidewall = " << (lock_sidewall_ ? "true" : "false") << "\n";

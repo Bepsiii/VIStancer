@@ -49,6 +49,11 @@ struct UiTelemetrySnapshot {
     bool                 custom_slot_used[5] = { false, false, false, false, false };
 };
 
+enum class OverlayMode : uint8_t {
+    External = 0, // Transparent Direct2D/DirectWrite overlay (Frame-Gen Safe Mode; zero DX12 hooks)
+    ViseHud  = 1  // In-process VISE DX12 overlay (register_hud; for exclusive fullscreen / ReShade)
+};
+
 class StanceEngine {
 public:
     StanceEngine() = default;
@@ -85,7 +90,8 @@ public:
     void set_game_controls_locked(bool locked);
     void show_toast(const std::string& msg, double duration_s = 2.6);
 
-    uint32_t toggle_vk() const { return toggle_vk_; }
+    uint32_t    toggle_vk() const { return toggle_vk_; }
+    OverlayMode overlay_mode() const noexcept { return overlay_mode_; }
 
 private:
     void resolve_natives();
@@ -171,8 +177,9 @@ private:
     std::thread             io_thread_;
 
     // Config
-    uint32_t toggle_vk_          = 0x75; // VK_F6
-    bool     auto_apply_cars_    = true;
+    uint32_t    toggle_vk_          = 0x76; // VK_F7 (avoids VODKA's F6 cursor-lock toggle)
+    OverlayMode overlay_mode_       = OverlayMode::External;
+    bool        auto_apply_cars_    = true;
     bool     auto_apply_models_  = true;
     bool     lock_sidewall_      = true;
     bool     lock_controls_      = true;

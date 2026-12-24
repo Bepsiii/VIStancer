@@ -95,21 +95,31 @@ int main(int argc, char** argv) {
     draw.measure_text_px    = &d_measure_px;
     draw.draw_rect_gradient = &d_grad;
 
-    // Simulate 62 boot-settle ticks so async pad thread starts, then exercise all 5 tabs + edits + reset
+    // Simulate 62 boot-settle ticks so async pad thread (& external overlay if enabled) start cleanly
     for (int t = 0; t < 62; ++t) {
         g_tick(g_tick_u, 0.016);
     }
-    g_key(g_key_u, VK_F6, 1, 0);
-    g_key(g_key_u, VK_F6, 0, 0);
-    for (int tab = 0; tab < 5; ++tab) {
-        g_tick(g_tick_u, 0.016);
-        g_hud(g_hud_u, &draw);
-        g_key(g_key_u, VK_DOWN, 1, 0); g_key(g_key_u, VK_DOWN, 0, 0);
-        g_key(g_key_u, VK_RIGHT, 1, 0); g_key(g_key_u, VK_RIGHT, 0, 0);
-        g_key(g_key_u, 'R', 1, 0); g_key(g_key_u, 'R', 0, 0);
-        g_key(g_key_u, 'E', 1, 0); g_key(g_key_u, 'E', 0, 0);
+    if (g_hud && g_key) {
+        // In-process VISE HUD mode
+        g_key(g_key_u, VK_F7, 1, 0);
+        g_key(g_key_u, VK_F7, 0, 0);
+        for (int tab = 0; tab < 5; ++tab) {
+            g_tick(g_tick_u, 0.016);
+            g_hud(g_hud_u, &draw);
+            g_key(g_key_u, VK_DOWN, 1, 0); g_key(g_key_u, VK_DOWN, 0, 0);
+            g_key(g_key_u, VK_RIGHT, 1, 0); g_key(g_key_u, VK_RIGHT, 0, 0);
+            g_key(g_key_u, 'R', 1, 0); g_key(g_key_u, 'R', 0, 0);
+            g_key(g_key_u, 'E', 1, 0); g_key(g_key_u, 'E', 0, 0);
+        }
+        std::printf("OK: vise_hud rendered 5 tabs -> rects=%d texts=%d logs=%d\n", g_draw_rects, g_draw_texts, g_logs);
+    } else {
+        // External Frame-Gen-Safe overlay mode: confirm register_hud was NOT called
+        Sleep(120);
+        for (int t = 0; t < 5; ++t) g_tick(g_tick_u, 0.016);
+        std::printf("OK: external overlay mode verified (register_hud=%s, logs=%d)\n",
+            g_hud ? "CALLED_UNEXPECTED" : "not_called_fg_safe", g_logs);
+        if (g_hud) return 4;
     }
-    std::printf("OK: rendered 5 tabs -> rects=%d texts=%d logs=%d\n", g_draw_rects, g_draw_texts, g_logs);
 
     p_shut(&host);
     FreeLibrary(mod);

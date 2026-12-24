@@ -4,6 +4,17 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- **Frame-Generation-Safe External Direct2D / DirectWrite Overlay (`overlay_mode = external`, default):** Renders VIStancer via a transparent click-through layered window (`UpdateLayeredWindow` + software Direct2D + DirectWrite Segoe UI) with zero D3D11/D3D12/DXGI device creation and zero in-process `Present` hooks. Allows VISE to remain in **Frame generation safe mode** so AMD FSR Frame Generation, NVIDIA DLSS-G, Intel XeSS-FG, and HDR10 stay 100% untouched.
+- **Dirty-Hash & Tight-Bounds Caching:** Hides the overlay window completely when closed or Alt-Tabbed (0% idle overhead) and skips rasterization/compositing whenever the UI state hasn't changed.
+- **Configurable `overlay_mode` in `VIStancer.ini`:** Choose `external` (default, Frame-Gen safe) or `vise_hud` (classic in-process VISE DX12 HUD for exclusive fullscreen or ReShade).
+
+### Fixed
+- **Mouse Camera Control Conflict (`F6` → `F7`):** Changed the default keyboard toggle key from `F6` (`0x75`) to `F7` (`0x76`) so opening VIStancer no longer triggers VODKA's built-in `F6` cursor-lock toggle (`unlocked=true`), keeping mouse camera orbit responsive at all times.
+- **Dynamic Hotkey Footer:** The overlay footer now displays your configured `toggle_vk` key name dynamically instead of hardcoding `F6`.
+
 ## [1.0.2] - 2026-12-23
 
 ### Fixed

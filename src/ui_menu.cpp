@@ -41,6 +41,16 @@ constexpr uint16_t kPadA      = 0x1000;
 constexpr uint16_t kPadB      = 0x2000;
 constexpr uint16_t kPadX      = 0x4000;
 
+static const char* vk_display_name(uint32_t vk) {
+    switch (vk) {
+    case VK_F1: return "F1";   case VK_F2: return "F2";   case VK_F3: return "F3";   case VK_F4: return "F4";
+    case VK_F5: return "F5";   case VK_F6: return "F6";   case VK_F7: return "F7";   case VK_F8: return "F8";
+    case VK_F9: return "F9";   case VK_F10: return "F10"; case VK_F11: return "F11"; case VK_F12: return "F12";
+    case VK_INSERT: return "Insert"; case VK_HOME: return "Home"; case VK_END: return "End";
+    default: return "Key";
+    }
+}
+
 static inline vise_str_view_t sv(const char* s) {
     return vise_str_view_t{ s, s ? std::strlen(s) : 0 };
 }
@@ -1050,7 +1060,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 76.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 68.0f * sc, 0.068f, 0.048f, 0.115f, 0.96f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.5f * sc, 68.0f * sc, 0.98f, 0.28f, 0.65f, 1.0f, 2.0f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.0.2  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 7.0f * sc, "VIStancer v1.1.0  -  Created by Bepsi", 14.0f * sc, VISE_TEXT_WEIGHT_BOLD, 1.0f, 0.98f, 1.0f, 1.0f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 27.0f * sc, "Disclaimer: Independent GTA VI mod by Bepsi.", 12.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 44.0f * sc, "Not affiliated with or endorsed by the original VStancer team.", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.86f, 0.90f, 0.97f, 0.98f);
     } else {
@@ -1134,8 +1144,12 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.024f, 0.022f, 0.045f, 0.98f, 0.0f);
         d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.34f, 0.36f, 0.56f, 0.80f, 0.0f);
         draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, active_desc, 13.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.95f, 0.96f, 1.0f, 0.98f);
+        char hint_line[128];
+        std::snprintf(hint_line, sizeof(hint_line),
+            "Q/E or LB/RB Tabs | Arrows/D-Pad Edit | R/X Reset | R-Stick/Mouse Orbit | %s Close",
+            vk_display_name(engine_.toggle_vk()));
         draw_txt(d, panel_x + 14.0f * sc, ftr_y + 32.0f * sc,
-            "Q/E or LB/RB Tabs | Arrows/D-Pad Edit | R/X Reset | R-Stick Orbit | F6 Close",
+            hint_line,
             12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.86f, 0.96f, 0.96f);
         return;
     }
@@ -1145,7 +1159,11 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, ftr_h, 0.024f, 0.022f, 0.045f, 0.98f, 0.0f);
     d->draw_rect(d->ctx, panel_x, ftr_y, panel_w, 1.0f * sc, 0.34f, 0.36f, 0.56f, 0.80f, 0.0f);
     draw_txt(d, panel_x + 14.0f * sc, ftr_y + 8.0f * sc, "VIStancer by Bepsi  |  Real-time wheel & suspension telemetry", 13.5f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.95f, 0.96f, 1.0f, 0.98f);
-    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 32.0f * sc, "Q/E or LB/RB Tabs | R/X Reset | Right Stick/Mouse Orbit | F6 Close", 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.86f, 0.96f, 0.96f);
+    char info_hint[128];
+    std::snprintf(info_hint, sizeof(info_hint),
+        "Q/E or LB/RB Tabs | R/X Reset | Right Stick/Mouse Orbit | %s Close",
+        vk_display_name(engine_.toggle_vk()));
+    draw_txt(d, panel_x + 14.0f * sc, ftr_y + 32.0f * sc, info_hint, 12.0f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 0.72f, 0.86f, 0.96f, 0.96f);
 }
 
 } // namespace vstancer
