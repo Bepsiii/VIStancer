@@ -38,6 +38,8 @@ struct UiTelemetrySnapshot {
     bool                 lock_sidewall      = true;
     bool                 lock_controls      = true;
     bool                 controls_locked    = false;
+    AccentColor          accent_color       = AccentColor::Magenta;
+    HotkeyBinding        menu_key           = { 0x76, MOD_CTRL };
     char                 status_message[96]{};
     double               toast_timer_s      = 0.0;
     char                 toast_text[160]{};
@@ -90,8 +92,12 @@ public:
     void set_game_controls_locked(bool locked);
     void show_toast(const std::string& msg, double duration_s = 2.6);
 
-    uint32_t    toggle_vk() const { return toggle_vk_; }
-    OverlayMode overlay_mode() const noexcept { return overlay_mode_; }
+    uint32_t      toggle_vk() const { return menu_key_.vk; }
+    HotkeyBinding menu_key() const;
+    void          set_menu_key(HotkeyBinding b);
+    AccentColor   accent_color() const;
+    void          cycle_accent_color(int dir);
+    OverlayMode   overlay_mode() const noexcept { return overlay_mode_; }
 
 private:
     void resolve_natives();
@@ -177,9 +183,10 @@ private:
     std::thread             io_thread_;
 
     // Config
-    uint32_t    toggle_vk_          = 0x76; // VK_F7 (avoids VODKA's F6 cursor-lock toggle)
-    OverlayMode overlay_mode_       = OverlayMode::External;
-    bool        auto_apply_cars_    = true;
+    HotkeyBinding menu_key_         = { 0x76, MOD_CTRL }; // Ctrl+F7 default (live-rebindable to any key/combo)
+    AccentColor   accent_color_     = AccentColor::Magenta;
+    OverlayMode   overlay_mode_     = OverlayMode::External;
+    bool          auto_apply_cars_  = true;
     bool     auto_apply_models_  = true;
     bool     lock_sidewall_      = true;
     bool     lock_controls_      = true;

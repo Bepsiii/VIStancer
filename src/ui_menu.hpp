@@ -40,7 +40,8 @@ private:
         Stance     = 2,
         Presets    = 3,
         LiveInfo   = 4,
-        Count      = 5
+        Settings   = 5,
+        Count      = 6
     };
 
     void handle_action_up();
@@ -60,8 +61,9 @@ private:
     bool     open_          = false;
     std::atomic<bool> open_atomic_{ false };
     Tab      tab_           = Tab::Suspension;
-    int      selected_row_  = 0;
-    int      scroll_offset_ = 0;
+    int      selected_row_    = 0;
+    int      scroll_offset_   = 0;
+    bool     capturing_hotkey_= false;
 
     // Keyboard repeat state
     bool     held_left_     = false;

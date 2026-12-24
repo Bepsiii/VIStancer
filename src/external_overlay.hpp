@@ -30,6 +30,7 @@ public:
 
     // Starts the dedicated Win32/Direct2D overlay thread (call after world settle).
     void start(const vise_host_api_v1* host);
+    void wake();
     void shutdown();
 
     bool is_running() const noexcept { return running_.load(std::memory_order_relaxed); }

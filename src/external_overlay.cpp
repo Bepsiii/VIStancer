@@ -7,6 +7,7 @@
 #include <dwrite.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -188,20 +189,15 @@ struct OverlayRuntime {
     HWND     hwnd = nullptr;
     DWORD    self_pid = 0;
 
-    // Raw-input keyboard tracking
-    bool key_down[256]{};
-    bool shift_down = false;
-    bool ctrl_down  = false;
-    bool alt_down   = false;
-    bool input_dirty = false;
-
     // Direct2D + DirectWrite resources
-    HMODULE               mod_d2d1   = nullptr;
-    HMODULE               mod_dwrite = nullptr;
-    ID2D1Factory*         d2d_factory = nullptr;
-    ID2D1DCRenderTarget*  d2d_rt      = nullptr;
-    ID2D1SolidColorBrush* d2d_brush   = nullptr;
-    IDWriteFactory*       dw_factory  = nullptr;
+    HMODULE                   mod_d2d1   = nullptr;
+    HMODULE                   mod_dwrite = nullptr;
+    ID2D1Factory*             d2d_factory = nullptr;
+    ID2D1DCRenderTarget*      d2d_rt      = nullptr;
+    ID2D1SolidColorBrush*     d2d_brush   = nullptr;
+    ID2D1LinearGradientBrush* grad_brush  = nullptr;
+    uint64_t                  grad_key    = 0;
+    IDWriteFactory*           dw_factory  = nullptr;
     std::unordered_map<uint32_t, IDWriteTextFormat*> font_cache;
 
     // 32-bit premultiplied BGRA DIB backing store
@@ -340,49 +336,6 @@ struct OverlayRuntime {
         return fg;
     }
 
-    void handle_raw_keyboard(HRAWINPUT hraw) {
-        RAWINPUT raw{};
-        UINT sz = sizeof(raw);
-        if (GetRawInputData(hraw, RID_INPUT, &raw, &sz, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1)) {
-            return;
-        }
-        if (raw.header.dwType != RIM_TYPEKEYBOARD) return;
-
-        const RAWKEYBOARD& kb = raw.data.keyboard;
-        uint32_t vk = kb.VKey;
-        if (vk == 0 || vk >= 255) return; // 0xFF is Windows' fake shift prefix for E0/E1 sequences
-
-        bool is_down = (kb.Flags & RI_KEY_BREAK) == 0;
-        bool is_e0   = (kb.Flags & RI_KEY_E0) != 0;
-
-        // Normalize arrow/nav keys when NumLock is off vs real E0 arrows
-        if (vk == VK_SHIFT)   shift_down = is_down;
-        if (vk == VK_CONTROL) ctrl_down  = is_down;
-        if (vk == VK_MENU)    alt_down   = is_down;
-        (void)is_e0;
-
-        // Only deliver key events to VIStancer while GTA VI's window is in the foreground
-        // (always process key-UP if we already tracked that key as down so held keys never stick!)
-        bool fg_ok = (find_foreground_game_window() != nullptr);
-        if (!fg_ok && !( !is_down && key_down[vk] )) {
-            return;
-        }
-
-        bool is_repeat = is_down && key_down[vk];
-        key_down[vk] = is_down;
-
-        uint32_t mods = 0;
-        if (shift_down) mods |= VISE_KEY_MOD_SHIFT;
-        if (ctrl_down)  mods |= VISE_KEY_MOD_CTRL;
-        if (alt_down)   mods |= VISE_KEY_MOD_ALT;
-        if (is_repeat)  mods |= VISE_KEY_MOD_REPEAT;
-
-        if (menu) {
-            menu->on_key(vk, is_down ? 1 : 0, mods);
-            input_dirty = true;
-        }
-    }
-
     void hide_overlay() {
         if (visible && hwnd) {
             ShowWindow(hwnd, SW_HIDE);
@@ -486,24 +439,31 @@ struct OverlayRuntime {
                     d2d_rt->DrawRectangle(rc, d2d_brush, thick);
                 }
             } else if (c.kind == DrawCmd::Kind::Gradient) {
-                D2D1_GRADIENT_STOP stops[2];
-                stops[0].position = 0.0f;
-                stops[0].color    = D2D1::ColorF(c.r0, c.g0, c.b0, c.a0);
-                stops[1].position = 1.0f;
-                stops[1].color    = D2D1::ColorF(c.r1, c.g1, c.b1, c.a1);
-                ID2D1GradientStopCollection* stop_col = nullptr;
-                if (SUCCEEDED(d2d_rt->CreateGradientStopCollection(stops, 2, &stop_col)) && stop_col) {
-                    D2D1_POINT_2F p0 = D2D1::Point2F(c.x, c.y);
-                    D2D1_POINT_2F p1 = (c.iparam1 == VISE_GRADIENT_VERTICAL)
-                        ? D2D1::Point2F(c.x, c.y + c.h)
-                        : D2D1::Point2F(c.x + c.w, c.y);
-                    ID2D1LinearGradientBrush* lgb = nullptr;
-                    if (SUCCEEDED(d2d_rt->CreateLinearGradientBrush(
-                            D2D1::LinearGradientBrushProperties(p0, p1), stop_col, &lgb)) && lgb) {
-                        d2d_rt->FillRectangle(D2D1::RectF(c.x, c.y, c.x + c.w, c.y + c.h), lgb);
-                        lgb->Release();
+                uint64_t k = 14695981039346656037ull;
+                k = fnv1a_pod(k, c.x);  k = fnv1a_pod(k, c.y);  k = fnv1a_pod(k, c.w);  k = fnv1a_pod(k, c.h);
+                k = fnv1a_pod(k, c.r0); k = fnv1a_pod(k, c.g0); k = fnv1a_pod(k, c.b0); k = fnv1a_pod(k, c.a0);
+                k = fnv1a_pod(k, c.r1); k = fnv1a_pod(k, c.g1); k = fnv1a_pod(k, c.b1); k = fnv1a_pod(k, c.a1);
+                k = fnv1a_pod(k, c.iparam1);
+                if (!grad_brush || grad_key != k) {
+                    if (grad_brush) { grad_brush->Release(); grad_brush = nullptr; grad_key = 0; }
+                    D2D1_GRADIENT_STOP stops[2];
+                    stops[0].position = 0.0f; stops[0].color = D2D1::ColorF(c.r0, c.g0, c.b0, c.a0);
+                    stops[1].position = 1.0f; stops[1].color = D2D1::ColorF(c.r1, c.g1, c.b1, c.a1);
+                    ID2D1GradientStopCollection* stop_col = nullptr;
+                    if (SUCCEEDED(d2d_rt->CreateGradientStopCollection(stops, 2, &stop_col)) && stop_col) {
+                        D2D1_POINT_2F p0 = D2D1::Point2F(c.x, c.y);
+                        D2D1_POINT_2F p1 = (c.iparam1 == VISE_GRADIENT_VERTICAL)
+                            ? D2D1::Point2F(c.x, c.y + c.h)
+                            : D2D1::Point2F(c.x + c.w, c.y);
+                        if (SUCCEEDED(d2d_rt->CreateLinearGradientBrush(
+                                D2D1::LinearGradientBrushProperties(p0, p1), stop_col, &grad_brush)) && grad_brush) {
+                            grad_key = k;
+                        }
+                        stop_col->Release();
                     }
-                    stop_col->Release();
+                }
+                if (grad_brush) {
+                    d2d_rt->FillRectangle(D2D1::RectF(c.x, c.y, c.x + c.w, c.y + c.h), grad_brush);
                 }
             } else if (c.kind == DrawCmd::Kind::Text) {
                 IDWriteTextFormat* fmt = get_font(c.param1, c.iparam1, c.iparam2);
@@ -565,6 +525,7 @@ struct OverlayRuntime {
             if (kv.second) kv.second->Release();
         }
         font_cache.clear();
+        if (grad_brush)  { grad_brush->Release();  grad_brush  = nullptr; }
         if (d2d_brush)   { d2d_brush->Release();   d2d_brush   = nullptr; }
         if (d2d_rt)      { d2d_rt->Release();      d2d_rt      = nullptr; }
         if (dw_factory)  { dw_factory->Release();  dw_factory  = nullptr; }
@@ -584,15 +545,73 @@ struct OverlayRuntime {
     }
 };
 
+constexpr UINT WM_OVERLAY_KEY = WM_APP + 1;
+
+struct KeyHookState {
+    std::atomic<HWND>  target_hwnd{ nullptr };
+    std::atomic<DWORD> self_pid{ 0 };
+    bool               key_down[256]{};
+};
+
+static KeyHookState g_key_hook{};
+
+static LRESULT CALLBACK ll_keyboard_proc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && lParam != 0) {
+        bool is_down = (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN);
+        bool is_up   = (wParam == WM_KEYUP   || wParam == WM_SYSKEYUP);
+        if (is_down || is_up) {
+            const auto* kb = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+            uint32_t vk = kb->vkCode;
+            if (vk < 256u) {
+                bool was_down = g_key_hook.key_down[vk];
+                g_key_hook.key_down[vk] = is_down;
+
+                HWND  target = g_key_hook.target_hwnd.load(std::memory_order_relaxed);
+                DWORD pid    = g_key_hook.self_pid.load(std::memory_order_relaxed);
+                if (target && pid != 0) {
+                    HWND  fg     = GetForegroundWindow();
+                    DWORD fg_pid = 0;
+                    if (fg) GetWindowThreadProcessId(fg, &fg_pid);
+                    if (fg_pid == pid) {
+                        uint32_t mods = 0;
+                        if (g_key_hook.key_down[VK_LCONTROL] || g_key_hook.key_down[VK_RCONTROL] || g_key_hook.key_down[VK_CONTROL])
+                            mods |= VISE_KEY_MOD_CTRL;
+                        if (g_key_hook.key_down[VK_LSHIFT]   || g_key_hook.key_down[VK_RSHIFT]   || g_key_hook.key_down[VK_SHIFT])
+                            mods |= VISE_KEY_MOD_SHIFT;
+                        if (g_key_hook.key_down[VK_LMENU]    || g_key_hook.key_down[VK_RMENU]    || g_key_hook.key_down[VK_MENU])
+                            mods |= VISE_KEY_MOD_ALT;
+                        if (is_down && was_down)
+                            mods |= VISE_KEY_MOD_REPEAT;
+
+                        uint32_t norm_vk = vk;
+                        if (vk == VK_LCONTROL || vk == VK_RCONTROL)    norm_vk = VK_CONTROL;
+                        else if (vk == VK_LSHIFT || vk == VK_RSHIFT)   norm_vk = VK_SHIFT;
+                        else if (vk == VK_LMENU  || vk == VK_RMENU)    norm_vk = VK_MENU;
+
+                        LPARAM packed = static_cast<LPARAM>((is_down ? 1u : 0u) | (mods << 1));
+                        PostMessageW(target, WM_OVERLAY_KEY, static_cast<WPARAM>(norm_vk), packed);
+                    }
+                }
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
 static LRESULT CALLBACK overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    auto* rt = reinterpret_cast<OverlayRuntime*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_NCCREATE) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return TRUE;
     }
-    if (msg == WM_INPUT && rt) {
-        rt->handle_raw_keyboard(reinterpret_cast<HRAWINPUT>(lp));
+    if (msg == WM_OVERLAY_KEY) {
+        auto* rt = reinterpret_cast<OverlayRuntime*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (rt && rt->menu) {
+            uint32_t vk   = static_cast<uint32_t>(wp);
+            int32_t  down = static_cast<int32_t>(lp & 1);
+            uint32_t mods = static_cast<uint32_t>(static_cast<uintptr_t>(lp) >> 1);
+            rt->menu->on_key(vk, down, mods);
+        }
         return 0;
     }
     if (msg == WM_MOUSEACTIVATE) {
@@ -615,6 +634,13 @@ void ExternalOverlay::start(const vise_host_api_v1* host) {
     host_ = host;
     running_.store(true, std::memory_order_relaxed);
     thread_ = std::thread(&ExternalOverlay::thread_main, this);
+}
+
+void ExternalOverlay::wake() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (thread_id_ != 0) {
+        PostThreadMessageW(thread_id_, WM_NULL, 0, 0);
+    }
 }
 
 void ExternalOverlay::shutdown() {
@@ -665,16 +691,16 @@ void ExternalOverlay::thread_main() {
     }
 
     if (rt.hwnd) {
-        RAWINPUTDEVICE rid{};
-        rid.usUsagePage = 0x01; // Generic Desktop
-        rid.usUsage     = 0x06; // Keyboard
-        rid.dwFlags     = RIDEV_INPUTSINK;
-        rid.hwndTarget  = rt.hwnd;
-        RegisterRawInputDevices(&rid, 1, sizeof(rid));
+        std::memset(g_key_hook.key_down, 0, sizeof(g_key_hook.key_down));
+        g_key_hook.self_pid.store(rt.self_pid, std::memory_order_relaxed);
+        g_key_hook.target_hwnd.store(rt.hwnd, std::memory_order_relaxed);
+        HHOOK kbd_hook = SetWindowsHookExW(WH_KEYBOARD_LL, &ll_keyboard_proc, hinst, 0);
 
         if (host_ && host_->log) {
             host_->log(host_->ctx, VISE_LOG_INFO,
-                sv("[VIStancer] External Direct2D overlay active (Frame-Generation Safe Mode; zero DX12 Present hooks)"));
+                sv(kbd_hook
+                    ? "[VIStancer] External Direct2D overlay active (Frame-Generation Safe Mode; multi-plugin WH_KEYBOARD_LL input ready)"
+                    : "[VIStancer] External Direct2D overlay active (Frame-Generation Safe Mode; keyboard hook failed)"));
         }
 
         while (!stop_req_.load(std::memory_order_relaxed)) {
@@ -689,21 +715,18 @@ void ExternalOverlay::thread_main() {
             }
             if (stop_req_.load(std::memory_order_relaxed)) break;
 
-            rt.input_dirty = false;
             rt.render_if_needed();
 
-            // Sleep ~16ms when visible (~60 Hz responsive UI), ~45ms when hidden (wakes instantly on WM_INPUT/WM_QUIT)
-            DWORD wait_ms = rt.visible ? 16u : 45u;
+            // Adaptive low-CPU cadence: ~36 Hz when visible (wakes in <1ms on key/wake), 80ms when hidden
+            DWORD wait_ms = rt.visible ? 28u : 80u;
             MsgWaitForMultipleObjects(0, nullptr, FALSE, wait_ms, QS_ALLINPUT);
         }
 
-        // Unregister raw input cleanly
-        RAWINPUTDEVICE rid_off{};
-        rid_off.usUsagePage = 0x01;
-        rid_off.usUsage     = 0x06;
-        rid_off.dwFlags     = RIDEV_REMOVE;
-        rid_off.hwndTarget  = nullptr;
-        RegisterRawInputDevices(&rid_off, 1, sizeof(rid_off));
+        g_key_hook.target_hwnd.store(nullptr, std::memory_order_relaxed);
+        if (kbd_hook) {
+            UnhookWindowsHookEx(kbd_hook);
+            kbd_hook = nullptr;
+        }
     } else if (host_ && host_->log) {
         host_->log(host_->ctx, VISE_LOG_WARN,
             sv("[VIStancer] External Direct2D overlay failed to initialize; set overlay_mode = vise_hud in VIStancer.ini as fallback"));

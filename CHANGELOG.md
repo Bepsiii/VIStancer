@@ -4,6 +4,19 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.2.0] - 2026-12-24
+
+### Added
+- **Overhauled Carbon Black UI:** Sleek compact `460px` smoked carbon black glass (`85%` mild transparency) with crisp white text, refined Regular/Semibold typography, subtle drop-shadows, and **8 live-switchable accent colours** (`Vice Magenta`, `Electric Cyan`, `Sunset Amber`, `Ice White`, `Emerald Mint`, `Crimson Red`, `Cobalt Blue`, `Royal Violet`), persisted to `VIStancer.ini`.
+- **Dedicated `SETTINGS` Tab & Live Press-Any-Key Hotkey Rebinding:** Press `Enter` on `Menu Open / Close Hotkey` and press any key or `Ctrl`/`Shift`/`Alt` combo live in-game (`Esc` cancels), auto-saved to `VIStancer.ini` (default **`Ctrl + [`**, backwards-compatible with `toggle_vk`).
+
+### Fixed
+- **Multi-Plugin Keyboard Compatibility (`WH_KEYBOARD_LL`):** Switched external overlay keyboard input from per-process `RegisterRawInputDevices` to a lightweight, lock-free `WH_KEYBOARD_LL` hook chained via `CallNextHookEx` so VIStancer works seamlessly alongside VIInversePower and other external-overlay VISE plugins in Frame-Generation Safe Mode.
+
+### Improved
+- **Cleaner Layout & Scrollbar:** Compact row spacing, boxed status & `v1.2` pills, and a subtle right-edge scrollbar indicator on scrollable tabs.
+- **External Overlay Performance:** Cached Direct2D gradient brushes (zero per-frame COM allocs) and adaptive low-CPU sleep (`28ms` visible / `80ms` hidden, waking in `<1ms` on keypress).
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

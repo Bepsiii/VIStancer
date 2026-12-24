@@ -992,6 +992,8 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.lock_sidewall     = lock_sidewall_;
     snap.lock_controls     = lock_controls_;
     snap.controls_locked   = controls_locked_.load(std::memory_order_relaxed);
+    snap.accent_color      = accent_color_;
+    snap.menu_key          = menu_key_;
     std::snprintf(snap.status_message, sizeof(snap.status_message), "%s", status_message_.c_str());
     snap.toast_timer_s     = toast_timer_s_;
     std::snprintf(snap.toast_text, sizeof(snap.toast_text), "%s", toast_text_.c_str());
@@ -1227,9 +1229,13 @@ void StanceEngine::load_config_ini() {
         if (eq == std::string::npos) continue;
         std::string k = trim(line.substr(0, eq));
         std::string v = trim(line.substr(eq + 1));
-        if (k == "toggle_vk") {
+        if (k == "menu_key") {
+            menu_key_ = parse_hotkey_string(v, menu_key_);
+        } else if (k == "toggle_vk") {
             unsigned long vk = std::strtoul(v.c_str(), nullptr, 0);
-            if (vk >= 0x08 && vk <= 0xFE) toggle_vk_ = static_cast<uint32_t>(vk);
+            if (vk >= 0x08 && vk <= 0xFE) menu_key_ = { static_cast<uint32_t>(vk), MOD_NONE };
+        } else if (k == "accent_color") {
+            accent_color_ = parse_accent_color(v, accent_color_);
         } else if (k == "overlay_mode") {
             if (v == "vise_hud" || v == "dx12" || v == "inprocess" || v == "internal") {
                 overlay_mode_ = OverlayMode::ViseHud;
@@ -1248,19 +1254,50 @@ void StanceEngine::load_config_ini() {
     }
 }
 
+HotkeyBinding StanceEngine::menu_key() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return menu_key_;
+}
+
+void StanceEngine::set_menu_key(HotkeyBinding b) {
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        menu_key_ = b;
+    }
+    save_config_ini(true);
+    show_toast("Menu Hotkey set to " + format_hotkey(b), 2.4);
+}
+
+AccentColor StanceEngine::accent_color() const {
+    std::lock_guard<std::mutex> lk(mtx_);
+    return accent_color_;
+}
+
+void StanceEngine::cycle_accent_color(int dir) {
+    AccentColor next = AccentColor::Magenta;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        int n = static_cast<int>(AccentColor::Count);
+        next = static_cast<AccentColor>((static_cast<int>(accent_color_) + dir + n) % n);
+        accent_color_ = next;
+    }
+    save_config_ini(true);
+    show_toast(std::string("Accent: ") + accent_info(next).name, 1.8);
+}
+
 void StanceEngine::save_config_ini(bool async) {
     std::ostringstream out;
     std::string path;
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.2.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
-        out << "# Virtual-Key code to toggle menu (0x76 = F7 default, 0x78 = F9, 0x79 = F10; F6 is VODKA cursor lock)\n";
-        char hexvk[16];
-        std::snprintf(hexvk, sizeof(hexvk), "0x%02X", toggle_vk_);
-        out << "toggle_vk = " << hexvk << "\n";
+        out << "# Menu open/close hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";
+        out << "menu_key = " << format_hotkey(menu_key_) << "\n";
+        out << "# UI accent colour: cyan | magenta | amber | white | mint | red | blue | violet\n";
+        out << "accent_color = " << accent_info(accent_color_).token << "\n";
         out << "# Overlay backend: external (recommended, Frame-Gen safe) or vise_hud (in-process DX12)\n";
         out << "overlay_mode = " << (overlay_mode_ == OverlayMode::ViseHud ? "vise_hud" : "external") << "\n";
         out << "auto_apply_cars = " << (auto_apply_cars_ ? "true" : "false") << "\n";

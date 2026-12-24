@@ -1,4 +1,4 @@
-# VIStancer v1.1.0
+# VIStancer v1.2.0
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -87,7 +87,7 @@
 
 | Action | Keyboard | Xbox Controller | PlayStation (SDL3) |
 |---|---|---|---|
-| **Open / Close Menu** | `F7` *(configurable)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
+| **Open / Close Menu** | `Ctrl + [` *(rebindable in SETTINGS)* | `LB + D-Pad Down` | `L1 + D-Pad Down` |
 | **Switch Tabs** | `Q` / `E` or `Tab` | `LB` / `RB` | `L1` / `R1` |
 | **Navigate Rows** | `Up` / `Down` or Num `8` / `2` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
 | **Adjust Slider** | `Left` / `Right` or Num `4` / `6` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
@@ -95,7 +95,7 @@
 | **Fast Step (3.0x)** | Hold `Ctrl` | Hold `RT` | Hold `R2` |
 | **Reset Selected Slider** | `R` | `X` | `Square` |
 | **Accept / Toggle** | `Enter` / `Space` / Num `5` | `A` | `Cross` |
-| **Close Menu** | `Backspace` / `Esc` / `F7` | `B` | `Circle` |
+| **Close Menu** | `Backspace` / `Esc` / `Ctrl + [` | `B` | `Circle` |
 | **Orbit Camera** | `Mouse` | `Right Stick` | `Right Stick` |
 
 ---
@@ -104,16 +104,18 @@
 
 ```ini
 [vistancer]
-toggle_vk = 0x76
+menu_key = Ctrl+[
+accent_color = magenta
 overlay_mode = external
 auto_apply_cars = true
 auto_apply_models = true
-lock_sidewall = false
+lock_sidewall = true
 lock_controls = true
 ```
 
+- **`menu_key`:** Any key or modifier combo (default `Ctrl+[`; also rebindable live inside the **SETTINGS** tab, e.g. `F7`, `Ctrl+F7`, `Ctrl+[`, `Insert`). Backwards-compatible with legacy `toggle_vk`.
+- **`accent_color`:** `cyan`, `magenta`, `amber`, `white`, `mint`, `red`, `blue`, or `violet` (live-switchable in **SETTINGS**).
 - **`overlay_mode`:** `external` *(default — Frame-Generation-safe transparent Direct2D/DirectWrite overlay)* or `vise_hud` *(in-process VISE DX12 HUD hook for exclusive fullscreen or ReShade)*.
-- **Common `toggle_vk` values:** `0x76` (`F7`, default — avoids VODKA's `F5`/`F6`/`F8` hotkeys), `0x78` (`F9`), `0x79` (`F10`), `0x7A` (`F11`), `0x24` (`Home`).
 
 ---
 
@@ -128,9 +130,9 @@ VIStancer subscribes to three VISE host events:
 
 ## Troubleshooting
 
-- **Menu doesn't appear when pressing `F7`:**
+- **Menu doesn't appear when pressing `Ctrl + [`:**
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.1.0 by Bepsi` and `Verified GTA VI 1.0.2.1`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.2.0 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `LIVE INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.
