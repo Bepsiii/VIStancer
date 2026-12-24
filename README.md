@@ -3,16 +3,16 @@
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
 
-> **Disclaimer:** VIStancer is an independent mod for Grand Theft Auto VI created by **Bepsi**. It is **not affiliated with, endorsed by, or associated with the original VStancer team**.
+> **Disclaimer:** VIStancer is an independent mod for Grand Theft Auto VI created by **Bepsi**. It is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 
 ---
 
 ## Requirements
 
-- **Game Build:** VISE build profile `1.0.2.1`
+- **Game Build:** GTA VI (`1.0.2.1`)
 - **Runner:** Works with **VODKA** or **any Windows x64 / Linux Proton runner** running VISE `0.9.7+` (all runner-specific helpers such as `SDL3.dll` and `ViceHook.dll` are probed dynamically at runtime with clean fallbacks)
 - **Script Extender:** **VI Script Extender (VISE) `0.9.7` or newer** (ABI `1.4`+)
-  - Runs in **Frame-Generation Safe Mode** by default (`overlay_mode = external`), leaving AMD FSR Frame Generation, NVIDIA DLSS-G, and Intel XeSS-FG untouched (`enable_overlay = true` is only needed if you switch to `overlay_mode = vise_hud`)
+  - Runs in **Frame-Generation Safe Mode** by default (`overlay_mode = external`), leaving AMD FSR Frame Generation, NVIDIA DLSS-G, Intel XeSS-FG, and HDR untouched (`enable_overlay = true` is only needed if you switch to `overlay_mode = vise_hud`)
 - **OS:** Windows 10 / 11 (64-bit)
 - **External Dependencies:** **None** — statically linked (`/MT`), standard Windows system DLLs only (`KERNEL32`, `USER32`, `GDI32`; `d2d1.dll` / `dwrite.dll` loaded on demand, no Visual C++ Redistributable required and zero conflict with VISE's `xinput1_4.dll` proxy)
 
@@ -21,7 +21,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Extract this archive to any temporary folder.
+1. Download **`VIStancer-v1.2.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -39,8 +39,8 @@
    - `plugins\VIStancer.asi`
    - `plugins\VIStancer.ini` *(skip if upgrading so your settings stay intact)*
    - `plugins\VIStancer\presets.ini` *(skip if upgrading so your saved cars stay intact)*
-2. Verify `enable_overlay = true` is present under `[vise]` in your `vise.ini`.
-3. Launch GTA VI through **VODKA** (with VISE enabled under **Mods → VISE**).
+2. Launch GTA VI through **VODKA** (with VISE enabled under **Mods → VISE**).
+3. Press **`Ctrl + [`** (or **`LB / L1 + D-Pad Down`** on controller) in-game to open VIStancer.
 
 ---
 
@@ -74,9 +74,11 @@
 - **8 Built-in Presets:** `Stock`, `Flush Street`, `Slammed / Stance`, `Drift Spec`, `Track / Time Attack`, `Donk / Big Rims`, `Off-Road / Crawler`, and `Carolina Squat`.
 - **5 Custom Slots:** Save (`Right`) and load (`Enter` / `Left`) portable setups to apply to any vehicle.
 
-### 5. Camera-Friendly Control Lock
-- Automatically blocks driving, steering, gas/brake, handbrake, horn, headlights, radio, drive-by weapons, phone, weapon/character wheels, map, and pause menu while VIStancer is open — **while keeping Right Stick and Mouse camera orbit 100% free** so you can inspect fitment from any angle.
-- Toggleable anytime under **PRESETS → Lock Controls While Open** (saved in `VIStancer.ini`).
+### 5. Overhauled Carbon Black UI & Live Hotkey Rebinding (`SETTINGS` Tab)
+- **Compact Carbon Black Glass (`460px`):** Mild transparency (`85%`) with crisp white text, refined Regular/Semibold typography, right-edge scrollbar, and **8 live-switchable accent colours** (`Vice Magenta`, `Electric Cyan`, `Sunset Amber`, `Ice White`, `Emerald Mint`, `Crimson Red`, `Cobalt Blue`, `Royal Violet`) auto-saved to `VIStancer.ini`.
+- **Live Press-Any-Key Hotkey Rebinding:** Press `Enter` on `Menu Open / Close Hotkey` inside **SETTINGS** and press any key or `Ctrl`/`Shift`/`Alt` combo live in-game (`Esc` cancels).
+- **Camera-Friendly Control Lock:** Blocks driving, actions, phone, and pause menu while VIStancer is open — **while keeping Mouse and Right Stick camera orbit 100% free** so you can inspect fitment from any angle.
+- **Frame-Generation & Multi-Plugin Safe:** External Direct2D + DirectWrite overlay with cached brushes, zero DX12 `Present` hooks, and chained lock-free `WH_KEYBOARD_LL` keyboard input so VIStancer runs seamlessly alongside [VIInversePower](https://github.com/Bepsiii/VIInversePower) and other external-overlay VISE plugins.
 
 ### 6. Live Info Tab
 - Real-time per-wheel telemetry (`FL`/`FR`/`RL`/`RR` tyre radius, rim radius, width, camber, ride height, air-ride, track offset, live suspension compression bar, and damping) plus VIStancer credits and disclaimer.
@@ -134,7 +136,7 @@ VIStancer subscribes to three VISE host events:
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
   2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.2.0 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
-- **"Build mismatch" in `LIVE INFO` / `vise.log`:**
+- **"Build mismatch" in `INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.
 - **Want to verify your download?**
   - Compare `VIStancer.asi` against `SHA256SUMS.txt` using `certutil -hashfile plugins\VIStancer.asi SHA256`.
@@ -145,5 +147,5 @@ VIStancer subscribes to three VISE host events:
 
 - **Author:** **Bepsi**
 - **Built for:** VI Script Extender (VISE) & VODKA
-- **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team**.
+- **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 - **License:** MIT License (see `LICENSE.txt`).
