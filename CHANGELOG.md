@@ -4,6 +4,13 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.2.1] - 2026-12-24
+
+### Fixed
+- **Air-Suspension / Hydraulics Bounce-Back (Front & Rear):** Added a lightweight, zero-lock 60 Hz suspension hold (`seh_enforce_suspension`) whenever custom Ride Height or Air Ride / Slam is set, preventing GTA VI's built-in air-suspension controller from raising lowered/tucked vehicles back up to their parked height (with zero writes and zero `DrawHandler_MarkDirty` spam when nothing drifted).
+- **All-Wheel Drift Watchdog:** Expanded the 0.50 s drift watchdog to check **every wheel** (front and rear) for tyre radius, ride height, and hydraulic air-ride offsets instead of only the front-left wheel.
+- **Fresh-Install Default Hotkey:** Updated `StanceEngine`'s in-memory fallback default from `Ctrl+F7` to `Ctrl+[` so brand-new installs without an existing `VIStancer.ini` match the `Ctrl+[` default immediately.
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

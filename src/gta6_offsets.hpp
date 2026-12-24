@@ -161,6 +161,7 @@ void* seh_get_wheel_manager(const GameBridge& g, void* vehicle_ptr) noexcept;
 bool  seh_read_vehicle_plate(const GameBridge& g, void* vehicle_ptr, char out_plate[9]) noexcept;
 int   seh_read_wheels(const GameBridge& g, void* wheel_mgr, RawWheelState* out_wheels, int max_wheels) noexcept;
 bool  seh_apply_wheel(const GameBridge& g, void* wheel_ptr, const RawWheelApply& params) noexcept;
+bool  seh_enforce_suspension(const GameBridge& g, void* wheel_mgr, const float* target_height, const float* target_hydro, int count) noexcept;
 bool  seh_reset_wheel_stock(const GameBridge& g, void* wheel_ptr, const RawWheelState& stock) noexcept;
 bool  seh_refresh_vehicle(const GameBridge& g, void* vehicle_ptr, void* wheel_mgr, bool refresh_visuals) noexcept;
 

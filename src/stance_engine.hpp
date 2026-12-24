@@ -39,7 +39,7 @@ struct UiTelemetrySnapshot {
     bool                 lock_controls      = true;
     bool                 controls_locked    = false;
     AccentColor          accent_color       = AccentColor::Magenta;
-    HotkeyBinding        menu_key           = { 0x76, MOD_CTRL };
+    HotkeyBinding        menu_key           = { 0xDB, MOD_CTRL };
     char                 status_message[96]{};
     double               toast_timer_s      = 0.0;
     char                 toast_text[160]{};
@@ -168,6 +168,12 @@ private:
     uint64_t          last_foot_veh_hi_       = 0;
     void*             last_foot_veh_ptr_      = nullptr;
 
+    // Script-thread-only cached suspension targets for zero-lock 60 Hz air-suspension hold
+    bool              has_susp_targets_       = false;
+    int               susp_target_count_      = 0;
+    float             target_susp_height_[16]{};
+    float             target_hydro_raise_[16]{};
+
     mutable std::mutex mtx_;
 
     // Async disk I/O worker (keeps std::ofstream completely off script & WndProc threads)
@@ -183,7 +189,7 @@ private:
     std::thread             io_thread_;
 
     // Config
-    HotkeyBinding menu_key_         = { 0x76, MOD_CTRL }; // Ctrl+F7 default (live-rebindable to any key/combo)
+    HotkeyBinding menu_key_         = { 0xDB, MOD_CTRL }; // Ctrl+[ default (live-rebindable to any key/combo)
     AccentColor   accent_color_     = AccentColor::Magenta;
     OverlayMode   overlay_mode_     = OverlayMode::External;
     bool          auto_apply_cars_  = true;

@@ -145,7 +145,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     info->abi_major = VISE_ABI_MAJOR;
     info->abi_minor = host->abi_minor;
     info->name      = sv("VIStancer");
-    info->version   = sv("1.2.0");
+    info->version   = sv("1.2.1");
     info->author    = sv("Bepsi");
 
     auto* st = new PluginState();
@@ -183,8 +183,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     if (host->log) {
         std::string hk = vstancer::format_hotkey(st->engine->menu_key());
         std::string msg = st->use_external_overlay
-            ? "[VIStancer] Loaded v1.2.0 by Bepsi (Carbon Black Frame-Gen-safe overlay; not affiliated with the original VStancer team) - Press " + hk + " (or LB/L1 + D-Pad Down) to open"
-            : "[VIStancer] Loaded v1.2.0 by Bepsi (in-process VISE HUD; not affiliated with the original VStancer team) - Press " + hk + " (or LB/L1 + D-Pad Down) to open";
+            ? "[VIStancer] Loaded v1.2.1 by Bepsi (Carbon Black Frame-Gen-safe overlay; not affiliated with the original VStancer team) - Press " + hk + " (or LB/L1 + D-Pad Down) to open"
+            : "[VIStancer] Loaded v1.2.1 by Bepsi (in-process VISE HUD; not affiliated with the original VStancer team) - Press " + hk + " (or LB/L1 + D-Pad Down) to open";
         host->log(host->ctx, VISE_LOG_INFO, sv(msg.c_str()));
     }
     return VISE_OK;

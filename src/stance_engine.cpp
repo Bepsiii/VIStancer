@@ -757,6 +757,8 @@ void StanceEngine::on_tick(double dt_seconds) {
     }
 
     if (!valid_veh) {
+        has_susp_targets_ = false;
+        susp_target_count_ = 0;
         if (in_vehicle_atomic_.load(std::memory_order_relaxed)) {
             in_vehicle_atomic_.store(false, std::memory_order_relaxed);
             std::lock_guard<std::mutex> lk(mtx_);
@@ -800,9 +802,17 @@ void StanceEngine::on_tick(double dt_seconds) {
     in_vehicle_atomic_.store(true, std::memory_order_relaxed);
 
     // Fast path: when menu is closed, same vehicle, no pending commands, and watchdog hasn't ticked,
-    // skip expensive per-frame model/plate/wheel struct reads!
+    // still hold custom ride height / air-ride against GTA VI's built-in 60 Hz air-suspension controller
+    // (zero-lock, ~30ns float compare, zero writes if nothing drifted!), then skip full struct reads.
     bool same_veh = (veh_ptr == cur_veh_ptr_ && wheel_mgr == cur_wheel_mgr_ &&
                      veh_lo == cur_handle_lo_ && veh_hi == cur_handle_hi_);
+    if (!same_veh) {
+        has_susp_targets_ = false;
+        susp_target_count_ = 0;
+    } else if (has_susp_targets_) {
+        gta6::seh_enforce_suspension(game_, wheel_mgr, target_susp_height_, target_hydro_raise_, susp_target_count_);
+    }
+
     bool menu_open = menu_open_hint_.load(std::memory_order_relaxed);
     watchdog_accum_s_ += dt_seconds;
     plate_refresh_s_  += dt_seconds;
@@ -913,6 +923,12 @@ void StanceEngine::on_tick(double dt_seconds) {
             auto it_t = tuning_by_veh_.find(veh_ptr);
             if (it_t != tuning_by_veh_.end()) {
                 cur_tuning_ = it_t->second;
+                if (std::fabs(cur_tuning_.front.ride_height_m) > 0.0005f ||
+                    std::fabs(cur_tuning_.front.air_ride_m)    > 0.0005f ||
+                    std::fabs(cur_tuning_.rear.ride_height_m)  > 0.0005f ||
+                    std::fabs(cur_tuning_.rear.air_ride_m)     > 0.0005f) {
+                    dirty_apply_ = true;
+                }
             } else {
                 cur_tuning_ = VehicleTuning{};
             }
@@ -920,18 +936,25 @@ void StanceEngine::on_tick(double dt_seconds) {
 
         cur_stock_wheels_ = stock_by_veh_[veh_ptr].wheels;
 
-        // Gentle drift watchdog (re-applies if game repaired/reset wheels)
+        // All-wheel drift watchdog (checks BOTH front & rear wheels for radius, ride height & air-ride)
         if (watchdog_accum_s_ >= 0.50 && !dirty_apply_ && !pending_reset_) {
             watchdog_accum_s_ = 0.0;
-            const auto& sw0 = cur_stock_wheels_[0];
-            const auto& lw0 = live_wheels_[0];
-            const auto& ax0 = cur_tuning_.front;
-            float expect_r = (sw0.stock_tyre_radius > 0.05f ? sw0.stock_tyre_radius : sw0.tyre_radius) * ax0.wheel_size_scale;
-            float expect_h = sw0.susp_height + ax0.ride_height_m;
-            if (std::fabs(lw0.tyre_radius - expect_r) > 0.008f ||
-                std::fabs(lw0.susp_height - expect_h) > 0.006f) {
-                dirty_apply_ = true;
-                dirty_visuals_ = true;
+            const int check_n = std::min(static_cast<int>(cur_stock_wheels_.size()),
+                                         static_cast<int>(live_wheels_.size()));
+            for (int i = 0; i < check_n; ++i) {
+                const auto& sw = cur_stock_wheels_[i];
+                const auto& lw = live_wheels_[i];
+                const AxleTuning& ax = (lw.is_rear && !cur_tuning_.sync_axles) ? cur_tuning_.rear : cur_tuning_.front;
+                float expect_r   = (sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius) * ax.wheel_size_scale;
+                float expect_h   = sw.susp_height + ax.ride_height_m;
+                float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
+                if (std::fabs(lw.tyre_radius - expect_r) > 0.008f ||
+                    std::fabs(lw.susp_height - expect_h) > 0.005f ||
+                    std::fabs(lw.hydraulic_raise - expect_hyd) > 0.005f) {
+                    dirty_apply_ = true;
+                    dirty_visuals_ = (std::fabs(lw.tyre_radius - expect_r) > 0.008f);
+                    break;
+                }
             }
         }
 
@@ -954,6 +977,8 @@ void StanceEngine::on_tick(double dt_seconds) {
 
     // 4. Execute engine updates outside mutex!
     if (do_reset) {
+        has_susp_targets_ = false;
+        susp_target_count_ = 0;
         for (int i = 0; i < wheel_count && i < static_cast<int>(stock_copy.wheels.size()); ++i) {
             gta6::seh_reset_wheel_stock(game_, raw_wheels[i].wheel_ptr, stock_copy.wheels[i]);
         }
@@ -962,6 +987,28 @@ void StanceEngine::on_tick(double dt_seconds) {
     } else if (do_apply) {
         call_native_allow_clearance(veh_lo, veh_hi);
         apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, do_visuals);
+
+        // Cache per-wheel suspension targets for lightweight 60 Hz air-suspension hold
+        const bool custom_susp =
+            std::fabs(tuning_copy.front.ride_height_m) > 0.0005f ||
+            std::fabs(tuning_copy.front.air_ride_m)    > 0.0005f ||
+            std::fabs(tuning_copy.rear.ride_height_m)  > 0.0005f ||
+            std::fabs(tuning_copy.rear.air_ride_m)     > 0.0005f;
+        if (custom_susp && wheel_count > 0) {
+            const int n = std::min(wheel_count, 16);
+            susp_target_count_ = n;
+            for (int i = 0; i < n; ++i) {
+                const auto& cw = raw_wheels[i];
+                const auto& sw = (i < static_cast<int>(stock_copy.wheels.size())) ? stock_copy.wheels[i] : cw;
+                const AxleTuning& ax = (cw.is_rear && !tuning_copy.sync_axles) ? tuning_copy.rear : tuning_copy.front;
+                target_susp_height_[i] = sw.susp_height     + ax.ride_height_m;
+                target_hydro_raise_[i] = sw.hydraulic_raise + ax.air_ride_m;
+            }
+            has_susp_targets_ = true;
+        } else {
+            has_susp_targets_ = false;
+            susp_target_count_ = 0;
+        }
     }
 
     if (do_fix) {
@@ -1291,7 +1338,7 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.2.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.2.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
         out << "# Menu open/close hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";

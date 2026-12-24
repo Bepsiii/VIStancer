@@ -273,6 +273,54 @@ bool seh_apply_wheel(const GameBridge& g, void* wheel_ptr, const RawWheelApply& 
     }
 }
 
+bool seh_enforce_suspension(
+    const GameBridge& g,
+    void* wheel_mgr,
+    const float* target_height,
+    const float* target_hydro,
+    int count) noexcept
+{
+    if (!g.verified || !ptr_plausible(wheel_mgr) || !target_height || !target_hydro || count <= 0) {
+        return false;
+    }
+    __try {
+        int32_t wcount = read_at<int32_t>(wheel_mgr, off::WheelMgr_WheelCount);
+        if (wcount <= 0 || wcount > 32) return false;
+        void** wheels = read_at<void**>(wheel_mgr, off::WheelMgr_Wheels);
+        if (!ptr_plausible(wheels)) return false;
+
+        int limit = wcount < count ? wcount : count;
+        bool any_changed = false;
+        auto fn_set_h = reinterpret_cast<FnSetWheelFloat>(g.image_base + rva::CSuspension_SetHeight);
+
+        for (int i = 0; i < limit; ++i) {
+            void* w = wheels[i];
+            if (!ptr_plausible(w)) continue;
+            void* susp = read_at<void*>(w, off::Wheel_SuspensionPtr);
+            if (!ptr_plausible(susp)) continue;
+
+            float want_h   = clampf(target_height[i], -0.45f, 0.65f);
+            float want_hyd = clampf(target_hydro[i],  -0.45f, 0.65f);
+            float cur_h    = finite_or(read_at<float>(susp, off::Susp_HeightOffset),   0.0f);
+            float cur_hyd  = finite_or(read_at<float>(susp, off::Susp_HydraulicRaise), 0.0f);
+
+            if (std::fabs(cur_h - want_h) > 0.0015f || std::fabs(cur_hyd - want_hyd) > 0.0015f) {
+                write_at<float>(susp, off::Susp_HydraulicRaise, want_hyd);
+                fn_set_h(susp, want_h); // writes +0x48 and runs CSuspension_RecalcLimits + dirty flag
+                any_changed = true;
+            }
+        }
+
+        if (any_changed) {
+            auto fn_upd = reinterpret_cast<FnWheelMgrUpdate>(g.image_base + rva::WheelMgr_UpdateBounds);
+            fn_upd(wheel_mgr, nullptr);
+        }
+        return any_changed;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool seh_reset_wheel_stock(const GameBridge& g, void* wheel_ptr, const RawWheelState& stock) noexcept {
     RawWheelApply p{};
     p.tyre_radius     = stock.stock_tyre_radius > 0.05f ? stock.stock_tyre_radius : stock.tyre_radius;
