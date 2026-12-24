@@ -145,7 +145,7 @@ VIStancer subscribes to three VISE host events:
 
 ## Credits & Disclaimer
 
-- **Author:** **Bepsi**
+- **Author:** **Bepsi** ([GitHub](https://github.com/Bepsiii) | [LibertyCity](https://libertycity.net/user/Bepsi/))
 - **Built for:** VI Script Extender (VISE) & VODKA
 - **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 - **License:** MIT License (see `LICENSE.txt`).
