@@ -148,6 +148,7 @@ VIStancer subscribes to three VISE host events:
 ## Credits & Disclaimer
 
 - **Author:** **Bepsi** ([GitHub](https://github.com/Bepsiii) | [LibertyCity](https://libertycity.net/user/Bepsi/))
+- **Official Downloads:** Hosted exclusively on **GitHub**, **GTA6-Mods**, and **LibertyCity**. Unauthorized reuploads or mirrors on third-party websites are not permitted.
 - **Built for:** VI Script Extender (VISE) & VODKA
 - **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 - **License:** MIT License (see `LICENSE.txt`).
