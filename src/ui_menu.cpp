@@ -1216,7 +1216,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 62.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 54.0f * sc, 1.0f, 1.0f, 1.0f, 0.04f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.0f * sc, 54.0f * sc, ac.r, ac.g, ac.b, 0.96f, 1.5f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.3.0  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.3.1  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 22.5f * sc, "Disclaimer: Independent GTA VI mod by Bepsi (Frame-Gen Safe).", 10.3f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 36.5f * sc, "Not affiliated with or endorsed by the original VStancer team.", 10.1f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
     } else {

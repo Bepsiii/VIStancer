@@ -80,6 +80,24 @@ static std::string make_car_key(uint32_t model_hash, const std::string& plate) {
     return std::string(buf);
 }
 
+static bool is_axle_stock(const AxleTuning& a) noexcept {
+    return std::fabs(a.ride_height_m)             < 0.0005f &&
+           std::fabs(a.air_ride_m)                < 0.0005f &&
+           std::fabs(a.travel_ext_m)              < 0.0005f &&
+           std::fabs(a.spring_stiff)              < 0.005f  &&
+           std::fabs(a.damping_scale - 1.0f)      < 0.005f  &&
+           std::fabs(a.wheel_size_scale - 1.0f)   < 0.005f  &&
+           std::fabs(a.rim_size_scale - 1.0f)     < 0.005f  &&
+           std::fabs(a.wheel_width_scale - 1.0f)  < 0.005f  &&
+           std::fabs(a.track_width_m)             < 0.0005f &&
+           std::fabs(a.hub_offset_m)              < 0.0005f &&
+           std::fabs(a.camber_deg)                < 0.05f;
+}
+
+static bool is_tuning_stock(const VehicleTuning& t) noexcept {
+    return is_axle_stock(t.front) && is_axle_stock(t.rear);
+}
+
 } // namespace
 
 void StanceEngine::log(vise_log_level_t lvl, const std::string& msg) const {
@@ -937,25 +955,46 @@ void StanceEngine::on_tick(double dt_seconds) {
 
         cur_stock_wheels_ = stock_by_veh_[veh_ptr].wheels;
 
-        // All-wheel drift watchdog (checks BOTH front & rear wheels for radius, ride height & air-ride)
+        // All-wheel drift watchdog & mod-shop compatibility:
+        // - If this vehicle has NO active VIStancer edits (stock tuning), NEVER overwrite it;
+        //   instead refresh the stock snapshot so mod-shop upgrades (e.g. Off-Road Lift Kits,
+        //   new tyres/rims) are respected cleanly as the new baseline.
+        // - If VIStancer edits ARE active and the mod shop swapped base tyres/rims, update the
+        //   base stock wheel dimensions before re-applying.
         if (watchdog_accum_s_ >= 0.50 && !dirty_apply_ && !pending_reset_) {
             watchdog_accum_s_ = 0.0;
-            const int check_n = std::min(static_cast<int>(cur_stock_wheels_.size()),
-                                         static_cast<int>(live_wheels_.size()));
-            for (int i = 0; i < check_n; ++i) {
-                const auto& sw = cur_stock_wheels_[i];
-                const auto& lw = live_wheels_[i];
-                const AxleTuning& ax = (lw.is_rear && !cur_tuning_.sync_axles) ? cur_tuning_.rear : cur_tuning_.front;
-                float expect_r   = (sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius) * ax.wheel_size_scale;
-                float expect_h   = sw.susp_height + ax.ride_height_m;
-                float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
-                if (std::fabs(lw.tyre_radius - expect_r) > 0.008f ||
-                    std::fabs(lw.susp_height - expect_h) > 0.005f ||
-                    std::fabs(lw.hydraulic_raise - expect_hyd) > 0.005f) {
-                    dirty_apply_ = true;
-                    dirty_visuals_ = (std::fabs(lw.tyre_radius - expect_r) > 0.008f);
-                    break;
+            if (is_tuning_stock(cur_tuning_)) {
+                stock_by_veh_[veh_ptr].wheels = live_wheels_;
+                cur_stock_wheels_ = live_wheels_;
+            } else {
+                auto& stock_vec = stock_by_veh_[veh_ptr].wheels;
+                const int check_n = std::min(static_cast<int>(stock_vec.size()),
+                                             static_cast<int>(live_wheels_.size()));
+                for (int i = 0; i < check_n; ++i) {
+                    auto& sw = stock_vec[i];
+                    const auto& lw = live_wheels_[i];
+                    if (std::fabs(lw.stock_tyre_radius - sw.stock_tyre_radius) > 0.005f ||
+                        std::fabs(lw.stock_rim_radius  - sw.stock_rim_radius)  > 0.005f ||
+                        std::fabs(lw.stock_tyre_width  - sw.stock_tyre_width)  > 0.005f) {
+                        sw.stock_tyre_radius = lw.stock_tyre_radius;
+                        sw.stock_rim_radius  = lw.stock_rim_radius;
+                        sw.stock_tyre_width  = lw.stock_tyre_width;
+                        sw.stock_vis_width   = lw.stock_vis_width;
+                        dirty_apply_   = true;
+                        dirty_visuals_ = true;
+                    }
+                    const AxleTuning& ax = (lw.is_rear && !cur_tuning_.sync_axles) ? cur_tuning_.rear : cur_tuning_.front;
+                    float expect_r   = (sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius) * ax.wheel_size_scale;
+                    float expect_h   = sw.susp_height + ax.ride_height_m;
+                    float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
+                    if (std::fabs(lw.tyre_radius - expect_r) > 0.008f ||
+                        std::fabs(lw.susp_height - expect_h) > 0.005f ||
+                        std::fabs(lw.hydraulic_raise - expect_hyd) > 0.005f) {
+                        dirty_apply_ = true;
+                        if (std::fabs(lw.tyre_radius - expect_r) > 0.008f) dirty_visuals_ = true;
+                    }
                 }
+                cur_stock_wheels_ = stock_vec;
             }
         }
 
@@ -1369,7 +1408,7 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.3.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.3.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
         out << "# Menu open/close keyboard hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";

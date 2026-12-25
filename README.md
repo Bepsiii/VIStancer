@@ -1,4 +1,4 @@
-# VIStancer v1.3.0
+# VIStancer v1.3.1
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -21,7 +21,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Download **`VIStancer-v1.3.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
+1. Download **`VIStancer-v1.3.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -136,7 +136,7 @@ VIStancer subscribes to three VISE host events:
 
 - **Menu doesn't appear when pressing `Ctrl + [`:**
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.3.0 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.3.1 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `INFO` / `vise.log`:**
   - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.

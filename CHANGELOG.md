@@ -4,6 +4,11 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.3.1] - 2026-12-25
+
+### Fixed
+- **Mod-Shop Off-Road Lift Kit & Wheel Swap Compatibility:** Fixed an issue where VIStancer's 0.50 s drift watchdog could overwrite newly equipped mod-shop Off-Road Lift Kits or wheel/tyre upgrades back to the pre-mod-shop baseline. Untouched (stock-tuned) cars now refresh their baseline automatically when upgraded in a mod shop, and already-tuned cars automatically adapt to newly swapped stock tyre/rim dimensions.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added
