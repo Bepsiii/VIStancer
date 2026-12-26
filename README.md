@@ -1,8 +1,10 @@
-# VIStancer v1.3.2
+# VIStancer v1.4.0
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
 
+> **Thank you for 1,000+ combined downloads** across GitHub, GTA6-Mods, and LibertyCity! Your feedback, clips, and bug reports directly shaped v1.4.0.
+>
 > **Disclaimer:** VIStancer is an independent mod for Grand Theft Auto VI created by **Bepsi**. It is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 
 ---
@@ -21,7 +23,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Download **`VIStancer-v1.3.2-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
+1. Download **`VIStancer-v1.4.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -34,7 +36,11 @@
 > powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1 -Uninstall
 > ```
 
-### Option B — Manual Installation
+### Option B — VISE `1.0+` Manager (Drag & Drop)
+1. Download **`VIStancer-v1.4.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest).
+2. Drag and drop the ZIP straight into **VISE Manager** — the included `vise.mod.json` (`vise.mod.v1`) installs VIStancer cleanly as a single toggleable package.
+
+### Option C — Manual Installation
 1. Copy the contents of the **`plugins\`** folder into your VODKA / VISE **`plugins\`** directory (typically `%LOCALAPPDATA%\VODKA\plugins\`):
    - `plugins\VIStancer.asi`
    - `plugins\VIStancer.ini` *(skip if upgrading so your settings stay intact)*
@@ -45,6 +51,11 @@
 ---
 
 ## Features
+
+### Basic & Advanced UI Modes (`F` Key / `Y` / `Triangle` / `SETTINGS`)
+- **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Clean, zero-scroll 12-row single-page stance tuner with Quick Presets, synced Ride Height, Air Ride/Slam, Wheel Size, **Rim Size**, Wheel Width, Track Width, Camber, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
+- **Advanced Mode (`SUSP` | `WHEELS` | `STANCE` | `PRESETS` | `INFO` | `SETTINGS`):** Full independent Front & Rear axle suspension, rim/tyre ratios, hub offsets, spring stiffness, shock damping, Custom Slots 1–5, and live per-wheel telemetry.
+- **Full Last-Settings Persistence:** Press **`F`** (keyboard), **`Y` / `Triangle`** (controller), or toggle **`UI Mode`** in Quick Tune / Settings anytime — VIStancer automatically remembers your last UI mode (`Basic` or `Advanced`), menu position (`Top-Left` or `Top-Right`), last active tab, accent colour, hotkeys, and controller bind across game restarts.
 
 ### 1. Suspension Tab (Independent Front & Rear Axles + Axle Sync)
 - **Ride Height** (`-0.35 m` to `+0.50 m`) — adjusts spring ride height and recalculates suspension travel limits cleanly.
@@ -75,7 +86,7 @@
 - **5 Custom Slots:** Save (`Right`) and load (`Enter` / `Left`) portable setups to apply to any vehicle.
 
 ### 5. Overhauled Carbon Black UI & Live Hotkey Rebinding (`SETTINGS` Tab)
-- **Compact Carbon Black Glass (`460px`):** Mild transparency (`85%`) with crisp white text, refined Regular/Semibold typography, right-edge scrollbar, and **8 live-switchable accent colours** (`Vice Magenta`, `Electric Cyan`, `Sunset Amber`, `Ice White`, `Emerald Mint`, `Crimson Red`, `Cobalt Blue`, `Royal Violet`) auto-saved to `VIStancer.ini`.
+- **Compact Carbon Black Glass (`460px`):** Mild transparency (`85%`) with crisp white text, refined Regular/Semibold typography, **Top-Left / Top-Right docking (`Menu Position`)**, right-edge scrollbar, and **8 live-switchable accent colours** (`Vice Magenta`, `Electric Cyan`, `Sunset Amber`, `Ice White`, `Emerald Mint`, `Crimson Red`, `Cobalt Blue`, `Royal Violet`) auto-saved to `VIStancer.ini`.
 - **Live Press-Any-Key & Controller Rebinding:** Rebind both your **Keyboard Menu Hotkey** (`Ctrl + [` default) and **Controller Menu Bind** (`LB + Down` / `L1 + Down` default — supports single buttons, any multi-button combo, 11 quick presets, or `Disabled`) directly inside **SETTINGS** (`Esc` cancels), auto-saved to `VIStancer.ini`.
 - **Camera-Friendly Control Lock:** Blocks driving, actions, phone, and pause menu while VIStancer is open — **while keeping Mouse and Right Stick camera orbit 100% free** so you can inspect fitment from any angle.
 - **Frame-Generation & Multi-Plugin Safe:** External Direct2D + DirectWrite overlay with cached brushes, zero DX12 `Present` hooks, and chained lock-free `WH_KEYBOARD_LL` keyboard input so VIStancer runs seamlessly alongside [VIInversePower](https://github.com/Bepsiii/VIInversePower) and other external-overlay VISE plugins.
@@ -95,6 +106,7 @@
 | **Adjust Slider** | `Left` / `Right` or Num `4` / `6` | `D-Pad` or `Left Stick` | `D-Pad` or `Left Stick` |
 | **Fine Step (0.2x)** | Hold `Shift` | Hold `LT` | Hold `L2` |
 | **Fast Step (3.0x)** | Hold `Ctrl` | Hold `RT` | Hold `R2` |
+| **Switch Basic / Advanced Mode** | `F` | `Y` | `Triangle` |
 | **Reset Selected Slider** | `R` | `X` | `Square` |
 | **Accept / Toggle** | `Enter` / `Space` / Num `5` | `A` | `Cross` |
 | **Close Menu** | `Backspace` / `Esc` / `Ctrl + [` | `B` | `Circle` |
@@ -106,6 +118,8 @@
 
 ```ini
 [vistancer]
+ui_mode = basic
+menu_position = left
 menu_key = Ctrl+[
 pad_menu_bind = LB+Down
 accent_color = magenta

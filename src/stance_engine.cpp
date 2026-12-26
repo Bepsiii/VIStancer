@@ -242,6 +242,7 @@ void StanceEngine::io_thread_main() {
         std::ofstream out(job.path, std::ios::trunc);
         if (out.is_open()) {
             out.write(job.content.data(), static_cast<std::streamsize>(job.content.size()));
+            out.flush();
         }
     }
 }
@@ -282,6 +283,10 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
         std::lock_guard<std::mutex> lk(mtx_);
         lock_controls_atomic_.store(lock_controls_, std::memory_order_relaxed);
         pad_bind_atomic_.store(pad_menu_bind_.mask, std::memory_order_relaxed);
+        advanced_mode_atomic_.store(advanced_mode_, std::memory_order_relaxed);
+        menu_pos_right_atomic_.store(menu_pos_right_, std::memory_order_relaxed);
+        last_tab_atomic_.store(last_tab_, std::memory_order_relaxed);
+        last_basic_tab_atomic_.store(last_basic_tab_, std::memory_order_relaxed);
         update_auto_apply_flag_locked();
     }
 
@@ -987,6 +992,7 @@ void StanceEngine::on_tick(double dt_seconds) {
             pending_reset_ = false;
             pending_settle_ = false;
             pending_fix_tyres_ = false;
+            pending_work_atomic_.store(false, std::memory_order_relaxed);
         }
         if (post_exit_watch_s_ > 0.0) {
             post_exit_watch_s_ = std::max(0.0, post_exit_watch_s_ - dt_seconds);
@@ -1036,15 +1042,9 @@ void StanceEngine::on_tick(double dt_seconds) {
     watchdog_accum_s_ += dt_seconds;
     plate_refresh_s_  += dt_seconds;
 
-    if (same_veh && !menu_open && watchdog_accum_s_ < 0.50) {
-        bool any_pending = false;
-        {
-            std::lock_guard<std::mutex> lk(mtx_);
-            any_pending = dirty_apply_ || pending_reset_ || pending_settle_ || pending_fix_tyres_;
-        }
-        if (!any_pending) {
-            return;
-        }
+    if (same_veh && !menu_open && watchdog_accum_s_ < 0.50 &&
+        !pending_work_atomic_.load(std::memory_order_acquire)) {
+        return;
     }
 
     uint32_t model_hash = cur_model_hash_;
@@ -1198,6 +1198,7 @@ void StanceEngine::on_tick(double dt_seconds) {
         do_visuals = dirty_visuals_;   dirty_visuals_ = false;
         do_settle  = pending_settle_;  pending_settle_ = false;
         do_fix     = pending_fix_tyres_; pending_fix_tyres_ = false;
+        pending_work_atomic_.store(false, std::memory_order_relaxed);
 
         if (do_reset) {
             cur_tuning_ = VehicleTuning{};
@@ -1279,6 +1280,8 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.lock_sidewall     = lock_sidewall_;
     snap.lock_controls     = lock_controls_;
     snap.controls_locked   = controls_locked_.load(std::memory_order_relaxed);
+    snap.advanced_mode     = advanced_mode_;
+    snap.menu_pos_right    = menu_pos_right_;
     snap.accent_color      = accent_color_;
     snap.menu_key          = menu_key_;
     snap.pad_menu_bind     = pad_menu_bind_;
@@ -1303,6 +1306,7 @@ void StanceEngine::set_tuning(const VehicleTuning& t, bool mark_dirty) {
     if (mark_dirty) {
         dirty_apply_ = true;
         dirty_visuals_ = true;
+        pending_work_atomic_.store(true, std::memory_order_release);
     }
 }
 
@@ -1319,6 +1323,7 @@ void StanceEngine::apply_builtin_preset(int index) {
         cur_tuning_ = presets[index].tuning;
         dirty_apply_ = true;
         dirty_visuals_ = true;
+        pending_work_atomic_.store(true, std::memory_order_release);
         toast_text_ = std::string("Applied preset: ") + presets[index].name;
         toast_timer_s_ = 2.4;
         has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1328,6 +1333,7 @@ void StanceEngine::apply_builtin_preset(int index) {
 void StanceEngine::reset_current_to_stock() {
     std::lock_guard<std::mutex> lk(mtx_);
     pending_reset_ = true;
+    pending_work_atomic_.store(true, std::memory_order_release);
     toast_text_ = "Restored stock suspension & wheels";
     toast_timer_s_ = 2.4;
     has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1336,6 +1342,7 @@ void StanceEngine::reset_current_to_stock() {
 void StanceEngine::settle_vehicle_on_ground() {
     std::lock_guard<std::mutex> lk(mtx_);
     pending_settle_ = true;
+    pending_work_atomic_.store(true, std::memory_order_release);
     toast_text_ = "Settled vehicle on ground";
     toast_timer_s_ = 1.8;
     has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1346,6 +1353,7 @@ void StanceEngine::repair_and_clean_wheels() {
     pending_fix_tyres_ = true;
     dirty_apply_ = true;
     dirty_visuals_ = true;
+    pending_work_atomic_.store(true, std::memory_order_release);
     toast_text_ = "Repaired tyres & refreshed stance";
     toast_timer_s_ = 2.0;
     has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1454,6 +1462,7 @@ void StanceEngine::load_custom_slot(int slot_idx) {
     cur_tuning_ = custom_slots_[slot_idx];
     dirty_apply_ = true;
     dirty_visuals_ = true;
+    pending_work_atomic_.store(true, std::memory_order_release);
     toast_text_ = "Loaded Custom Slot " + std::to_string(slot_idx + 1);
     toast_timer_s_ = 2.2;
     has_active_toast_.store(true, std::memory_order_relaxed);
@@ -1540,6 +1549,24 @@ void StanceEngine::load_config_ini() {
             lock_sidewall_ = (v == "1" || v == "true" || v == "True");
         } else if (k == "lock_controls") {
             lock_controls_ = (v == "1" || v == "true" || v == "True");
+        } else if (k == "ui_mode") {
+            advanced_mode_ = (v == "advanced" || v == "Advanced" || v == "ADVANCED" || v == "1" || v == "true");
+            advanced_mode_atomic_.store(advanced_mode_, std::memory_order_relaxed);
+        } else if (k == "menu_position") {
+            menu_pos_right_ = (v == "right" || v == "Right" || v == "RIGHT" || v == "top_right" || v == "1");
+            menu_pos_right_atomic_.store(menu_pos_right_, std::memory_order_relaxed);
+        } else if (k == "last_tab") {
+            int lt = std::atoi(v.c_str());
+            if (lt >= 0 && lt < 6) {
+                last_tab_ = lt;
+                last_tab_atomic_.store(lt, std::memory_order_relaxed);
+            }
+        } else if (k == "last_basic_tab") {
+            int bt = std::atoi(v.c_str());
+            if (bt >= 0 && bt < 2) {
+                last_basic_tab_ = bt;
+                last_basic_tab_atomic_.store(bt, std::memory_order_relaxed);
+            }
         }
     }
 }
@@ -1602,15 +1629,70 @@ void StanceEngine::cycle_accent_color(int dir) {
     show_toast(std::string("Accent: ") + accent_info(next).name, 1.8);
 }
 
+void StanceEngine::set_advanced_mode(bool adv) {
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        advanced_mode_ = adv;
+        advanced_mode_atomic_.store(adv, std::memory_order_relaxed);
+    }
+    save_config_ini(true);
+    show_toast(adv ? "UI Mode: Advanced (all per-axle tabs)" : "UI Mode: Basic (Quick Tune)", 2.0);
+}
+
+void StanceEngine::toggle_advanced_mode() {
+    set_advanced_mode(!advanced_mode());
+}
+
+void StanceEngine::set_menu_pos_right(bool right) {
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        menu_pos_right_ = right;
+        menu_pos_right_atomic_.store(right, std::memory_order_relaxed);
+    }
+    save_config_ini(true);
+    show_toast(right ? "Menu Position: Top-Right" : "Menu Position: Top-Left", 1.8);
+}
+
+void StanceEngine::toggle_menu_pos() {
+    set_menu_pos_right(!menu_pos_right());
+}
+
+void StanceEngine::set_last_tabs(int adv_tab, int basic_tab) {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        if (adv_tab >= 0 && adv_tab < 6 && adv_tab != last_tab_) {
+            last_tab_ = adv_tab;
+            last_tab_atomic_.store(adv_tab, std::memory_order_relaxed);
+            changed = true;
+        }
+        if (basic_tab >= 0 && basic_tab < 2 && basic_tab != last_basic_tab_) {
+            last_basic_tab_ = basic_tab;
+            last_basic_tab_atomic_.store(basic_tab, std::memory_order_relaxed);
+            changed = true;
+        }
+    }
+    if (changed) {
+        save_config_ini(true);
+    }
+}
+
 void StanceEngine::save_config_ini(bool async) {
     std::ostringstream out;
     std::string path;
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.3.2 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.4.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
+        out << "# Menu mode: basic (Quick Tune) or advanced (all per-axle tabs)\n";
+        out << "ui_mode = " << (advanced_mode_ ? "advanced" : "basic") << "\n";
+        out << "# Menu screen position: left (Top-Left) or right (Top-Right)\n";
+        out << "menu_position = " << (menu_pos_right_ ? "right" : "left") << "\n";
+        out << "# Last opened tab index (auto-saved across game restarts)\n";
+        out << "last_tab = " << last_tab_ << "\n";
+        out << "last_basic_tab = " << last_basic_tab_ << "\n";
         out << "# Menu open/close keyboard hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";
         out << "menu_key = " << format_hotkey(menu_key_) << "\n";
         out << "# Controller open/close combo (rebindable live in SETTINGS; e.g. LB+Down, RB+Left, LB+RB, L3+R3, Disabled)\n";
@@ -1631,6 +1713,7 @@ void StanceEngine::save_config_ini(bool async) {
         if (f.is_open()) {
             std::string s = out.str();
             f.write(s.data(), static_cast<std::streamsize>(s.size()));
+            f.flush();
         }
     }
 }

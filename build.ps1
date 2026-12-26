@@ -1,7 +1,7 @@
 param(
     [switch]$Install,
     [switch]$Package,
-    [string]$Version = "1.1.0",
+    [string]$Version = "1.4.0",
     [string]$VodkaDir = ""
 )
 
@@ -90,7 +90,8 @@ if ($Package) {
 
     New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "plugins\VIStancer") | Out-Null
 
-    # Stage release binary, default configs, installer, and docs
+    # Stage release binary, VISE 1.0+ package manifest, default configs, installer, and docs
+    Copy-Item -Force (Join-Path $distDir "vise.mod.json")       (Join-Path $stageDir "vise.mod.json")
     Copy-Item -Force $outAsi                                    (Join-Path $stageDir "plugins\VIStancer.asi")
     Copy-Item -Force (Join-Path $distDir "VIStancer.ini")       (Join-Path $stageDir "plugins\VIStancer.ini")
     Copy-Item -Force (Join-Path $distDir "presets.ini")         (Join-Path $stageDir "plugins\VIStancer\presets.ini")

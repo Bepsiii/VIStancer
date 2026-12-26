@@ -250,10 +250,16 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, bool captur
                 false));
         }
     } else if (tab_idx == 5) { // SETTINGS
+        char mode_val[44];
+        std::snprintf(mode_val, sizeof(mode_val), "< %s >", snap.advanced_mode ? "Advanced" : "Basic");
+        char pos_val[44];
+        std::snprintf(pos_val, sizeof(pos_val), "< %s >", snap.menu_pos_right ? "Top-Right" : "Top-Left");
         char acc_val[44];
         std::snprintf(acc_val, sizeof(acc_val), "< %s >", accent_info(snap.accent_color).name);
         std::string hk  = capturing_hk  ? "PRESS ANY KEY..."   : format_hotkey(snap.menu_key);
         std::string pb  = capturing_pad ? "PRESS PAD COMBO..." : format_pad_binding(snap.pad_menu_bind);
+        rows.push_back(make_row(RowDef::Kind::Cycle,  "UI Mode", "Switch between Basic (Quick Tune) and Advanced (all per-axle tabs)", 0, 0, 1, 1, 0, mode_val, false));
+        rows.push_back(make_row(RowDef::Kind::Cycle,  "Menu Position", "Dock menu on Top-Left or Top-Right corner of the screen (auto-saved)", 0, 0, 1, 1, 0, pos_val, false));
         rows.push_back(make_row(RowDef::Kind::Cycle,  "UI Accent Colour", "Left/Right or Enter to change accent colour (auto-saved)", 0, 0, 7, 1, 1, acc_val, false));
         rows.push_back(make_row(RowDef::Kind::Hotkey, "Keyboard Menu Hotkey", "Enter then press ANY key or Ctrl/Shift/Alt combo (Esc cancels)", 0, 0, 0, 0, 0, hk.c_str(), false, capturing_hk));
         rows.push_back(make_row(RowDef::Kind::Hotkey, "Controller Menu Bind", "Left/Right to cycle presets, or Enter/A to press any pad combo (Esc cancels)", 0, 0, 0, 0, 0, pb.c_str(), false, capturing_pad));
@@ -263,6 +269,47 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, bool captur
         rows.push_back(make_row(RowDef::Kind::Toggle, "Lock Rim-to-Tyre Ratio", "Scale rim proportionally when resizing wheel", 0, 0, 1, 1, 1, snap.lock_sidewall ? "ON" : "OFF", snap.lock_sidewall));
         rows.push_back(make_row(RowDef::Kind::Action, "Reset Binds to Defaults", "Restore default Ctrl+[ keyboard & LB+Down controller binds", 0, 0, 0, 0, 0, "RESET", false));
     }
+}
+
+static void build_basic_rows(int basic_tab, const UiTelemetrySnapshot& snap, int preset_idx, bool capturing_hk, bool capturing_pad, RowList& rows) {
+    if (basic_tab == 1) {
+        build_rows(5, snap, capturing_hk, capturing_pad, rows);
+        return;
+    }
+    rows.clear();
+    const VehicleTuning& t = snap.tuning;
+    char tb[40];
+
+    float f_tyre_r = 0.35f, f_rim_r = 0.22f, f_width = 0.24f;
+    for (int i = 0; i < snap.stock_wheel_count; ++i) {
+        const auto& w = snap.stock_wheels[i];
+        if (!w.is_rear) {
+            f_tyre_r = w.stock_tyre_radius > 0.05f ? w.stock_tyre_radius : w.tyre_radius;
+            f_rim_r  = w.stock_rim_radius  > 0.04f ? w.stock_rim_radius  : w.rim_radius;
+            f_width  = w.stock_tyre_width  > 0.05f ? w.stock_tyre_width  : w.tyre_width;
+            break;
+        }
+    }
+
+    int pc = 0;
+    const NamedPreset* presets = builtin_presets(&pc);
+    int pi = (pc > 0) ? ((preset_idx % pc + pc) % pc) : 0;
+    char pr_val[44];
+    std::snprintf(pr_val, sizeof(pr_val), "< %s >", (presets && pc > 0) ? presets[pi].name : "Stock");
+
+    rows.push_back(make_row(RowDef::Kind::Cycle,  "Quick Preset", "Left/Right to pick a preset, Enter/A to apply instantly", 0, 0, static_cast<float>(std::max(1, pc - 1)), 1, 0, pr_val, false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Ride Height (All)", "Lower (-) or raise (+) all four corners together", t.front.ride_height_m, -0.35f, 0.50f, 0.005f, 0.0f, fmt_m(tb, t.front.ride_height_m), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Air Ride / Slam (All)", "Hydraulic slam or monster lift across all wheels", t.front.air_ride_m, -0.35f, 0.50f, 0.005f, 0.0f, fmt_m(tb, t.front.air_ride_m), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Wheel Size (All)", "Scale outer tyre & wheel size across all wheels", t.front.wheel_size_scale, 0.45f, 2.50f, 0.02f, 1.0f, fmt_scale_m(tb, t.front.wheel_size_scale, f_tyre_r), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Rim Size (All)", "Rim diameter / sidewall profile across all wheels", t.front.rim_size_scale, 0.45f, 2.50f, 0.02f, 1.0f, fmt_scale_m(tb, t.front.rim_size_scale, f_rim_r), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Wheel Width (All)", "Scale tyre & rim width across all wheels", t.front.wheel_width_scale, 0.40f, 2.50f, 0.03f, 1.0f, fmt_scale_m(tb, t.front.wheel_width_scale, f_width), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Track Width / Poke (All)", "Push all wheels outward (+) or tuck inward (-)", t.front.track_width_m, -0.40f, 0.40f, 0.005f, 0.0f, fmt_m(tb, t.front.track_width_m), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Camber Angle (All)", "Negative tilts tops inward (stance) on all wheels", t.front.camber_deg, -45.0f, 45.0f, 0.5f, 0.0f, fmt_deg(tb, t.front.camber_deg), false));
+    rows.push_back(make_row(RowDef::Kind::Action, "Save For THIS Car (Plate)", "Save stance ONLY to this specific car (model + plate)", 0, 0, 0, 0, 0,
+        snap.plate[0] == '\0' ? "NO PLATE" : (snap.has_car_preset ? "OVERWRITE" : "SAVE"), false));
+    rows.push_back(make_row(RowDef::Kind::Action, "Settle Vehicle On Ground", "Lift & settle tyres cleanly onto the road surface", 0, 0, 0, 0, 0, "[ENTER]", false));
+    rows.push_back(make_row(RowDef::Kind::Action, "Reset Full Vehicle to Stock", "Restore factory suspension, wheel size & stance", 0, 0, 0, 0, 0, "[ENTER]", false));
+    rows.push_back(make_row(RowDef::Kind::Cycle,  "Switch to Advanced Mode", "Unlock all 6 tabs (independent Front/Rear, presets & live telemetry) or press F / Y", 0, 0, 1, 1, 0, "< Basic >", false));
 }
 
 } // namespace
@@ -291,6 +338,20 @@ void UiMenu::shutdown() {
     }
 }
 
+void UiMenu::sync_from_engine() {
+    std::lock_guard<std::mutex> lk(mtx_);
+    int lt = engine_.last_tab();
+    if (lt >= 0 && lt < static_cast<int>(Tab::Count)) {
+        tab_ = static_cast<Tab>(lt);
+    }
+    int bt = engine_.last_basic_tab();
+    if (bt >= 0 && bt < 2) {
+        basic_tab_ = bt;
+    }
+    selected_row_ = 0;
+    scroll_offset_ = 0;
+}
+
 void UiMenu::toggle() {
     std::lock_guard<std::mutex> lk(mtx_);
     open_ = !open_;
@@ -301,6 +362,7 @@ void UiMenu::toggle() {
     open_atomic_.store(open_, std::memory_order_relaxed);
     engine_.set_menu_open_hint(open_);
     held_left_ = held_right_ = held_up_ = held_down_ = false;
+    wake_overlay();
 }
 
 bool UiMenu::is_open() const {
@@ -308,6 +370,9 @@ bool UiMenu::is_open() const {
 }
 
 int UiMenu::current_tab_item_count() const {
+    if (!engine_.advanced_mode()) {
+        return (basic_tab_ == 0) ? 12 : 10;
+    }
     switch (tab_) {
     case Tab::Suspension: return 12;
     case Tab::Wheels:     return 10;
@@ -318,9 +383,26 @@ int UiMenu::current_tab_item_count() const {
         return pc + 7 + 5;
     }
     case Tab::LiveInfo:   return 0;
-    case Tab::Settings:   return 8;
+    case Tab::Settings:   return 10;
     default:              return 0;
     }
+}
+
+void UiMenu::handle_toggle_ui_mode() {
+    capturing_hotkey_ = false;
+    capturing_pad_    = false;
+    pad_capture_armed_ = false;
+    pad_capture_peak_  = 0;
+    bool next_adv = !engine_.advanced_mode();
+    engine_.set_advanced_mode(next_adv);
+    if (next_adv) {
+        tab_ = (basic_tab_ == 1) ? Tab::Settings : Tab::Suspension;
+    } else {
+        basic_tab_ = (tab_ == Tab::Settings) ? 1 : 0;
+    }
+    engine_.set_last_tabs(static_cast<int>(tab_), basic_tab_);
+    selected_row_ = 0;
+    scroll_offset_ = 0;
 }
 
 void UiMenu::handle_tab_delta(int delta) {
@@ -328,10 +410,19 @@ void UiMenu::handle_tab_delta(int delta) {
     capturing_pad_    = false;
     pad_capture_armed_ = false;
     pad_capture_peak_  = 0;
+    if (!engine_.advanced_mode()) {
+        basic_tab_ = (basic_tab_ + delta) % 2;
+        if (basic_tab_ < 0) basic_tab_ += 2;
+        engine_.set_last_tabs(static_cast<int>(tab_), basic_tab_);
+        selected_row_ = 0;
+        scroll_offset_ = 0;
+        return;
+    }
     int n = static_cast<int>(Tab::Count);
     int next = (static_cast<int>(tab_) + delta) % n;
     if (next < 0) next += n;
     tab_ = static_cast<Tab>(next);
+    engine_.set_last_tabs(static_cast<int>(tab_), basic_tab_);
     selected_row_ = 0;
     scroll_offset_ = 0;
 }
@@ -354,6 +445,64 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
     VehicleTuning t = snap.tuning;
     float mult = fine ? 0.20f : (coarse ? 3.0f : 1.0f);
 
+    const bool adv = snap.advanced_mode;
+    const bool on_settings = adv ? (tab_ == Tab::Settings) : (basic_tab_ == 1);
+
+    if (on_settings) {
+        switch (selected_row_) {
+        case 0: handle_toggle_ui_mode(); break;
+        case 1: engine_.toggle_menu_pos(); break;
+        case 2: engine_.cycle_accent_color(dir); break;
+        case 4: engine_.cycle_pad_menu_bind(dir); break;
+        case 5: engine_.set_lock_controls(!snap.lock_controls); break;
+        case 6: engine_.set_auto_apply_cars(!snap.auto_apply_cars); break;
+        case 7: engine_.set_auto_apply_models(!snap.auto_apply_models); break;
+        case 8: engine_.set_lock_sidewall(!snap.lock_sidewall); break;
+        default: break;
+        }
+        return;
+    }
+
+    if (!adv) { // BASIC QUICK TUNE
+        int pc = 0;
+        builtin_presets(&pc);
+        if (selected_row_ == 0 && pc > 0) {
+            basic_preset_ = (basic_preset_ + (dir > 0 ? 1 : -1) + pc) % pc;
+            return;
+        }
+        if (selected_row_ == 11) {
+            handle_toggle_ui_mode();
+            return;
+        }
+        RowList rows;
+        build_basic_rows(0, snap, basic_preset_, capturing_hotkey_, capturing_pad_, rows);
+        if (selected_row_ < 0 || selected_row_ >= rows.size()) return;
+        const RowDef& r = rows[selected_row_];
+        if (r.kind != RowDef::Kind::Slider) return;
+        float delta = static_cast<float>(dir) * r.step * mult;
+        switch (selected_row_) {
+        case 1: t.front.ride_height_m = t.rear.ride_height_m = clampf(t.front.ride_height_m + delta, r.lo, r.hi); break;
+        case 2: t.front.air_ride_m    = t.rear.air_ride_m    = clampf(t.front.air_ride_m    + delta, r.lo, r.hi); break;
+        case 3: {
+            float prev = t.front.wheel_size_scale;
+            float nv   = clampf(prev + delta, r.lo, r.hi);
+            t.front.wheel_size_scale = t.rear.wheel_size_scale = nv;
+            if (snap.lock_sidewall && prev > 0.01f) {
+                float nr = clampf(t.front.rim_size_scale * (nv / prev), 0.45f, 2.50f);
+                t.front.rim_size_scale = t.rear.rim_size_scale = nr;
+            }
+            break;
+        }
+        case 4: t.front.rim_size_scale    = t.rear.rim_size_scale    = clampf(t.front.rim_size_scale    + delta, r.lo, r.hi); break;
+        case 5: t.front.wheel_width_scale = t.rear.wheel_width_scale = clampf(t.front.wheel_width_scale + delta, r.lo, r.hi); break;
+        case 6: t.front.track_width_m     = t.rear.track_width_m     = clampf(t.front.track_width_m     + delta, r.lo, r.hi); break;
+        case 7: t.front.camber_deg        = t.rear.camber_deg        = clampf(t.front.camber_deg        + delta, r.lo, r.hi); break;
+        default: return;
+        }
+        engine_.set_tuning(t, true);
+        return;
+    }
+
     if (tab_ == Tab::Presets) {
         int pc = 0;
         builtin_presets(&pc);
@@ -374,19 +523,6 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
         if (slot >= 0 && slot < 5) {
             if (dir > 0) engine_.save_custom_slot(slot);
             else         engine_.load_custom_slot(slot);
-        }
-        return;
-    }
-
-    if (tab_ == Tab::Settings) {
-        switch (selected_row_) {
-        case 0: engine_.cycle_accent_color(dir); break;
-        case 2: engine_.cycle_pad_menu_bind(dir); break;
-        case 3: engine_.set_lock_controls(!snap.lock_controls); break;
-        case 4: engine_.set_auto_apply_cars(!snap.auto_apply_cars); break;
-        case 5: engine_.set_auto_apply_models(!snap.auto_apply_models); break;
-        case 6: engine_.set_lock_sidewall(!snap.lock_sidewall); break;
-        default: break;
         }
         return;
     }
@@ -462,6 +598,50 @@ void UiMenu::handle_action_accept() {
     UiTelemetrySnapshot snap = engine_.snapshot_for_ui();
     VehicleTuning t = snap.tuning;
 
+    const bool adv = snap.advanced_mode;
+    const bool on_settings = adv ? (tab_ == Tab::Settings) : (basic_tab_ == 1);
+
+    if (on_settings) {
+        switch (selected_row_) {
+        case 0: handle_toggle_ui_mode(); break;
+        case 1: engine_.toggle_menu_pos(); break;
+        case 2: engine_.cycle_accent_color(+1); break;
+        case 3:
+            capturing_pad_ = false;
+            capturing_hotkey_ = true;
+            break;
+        case 4:
+            capturing_hotkey_  = false;
+            capturing_pad_     = true;
+            pad_capture_armed_ = false;
+            pad_capture_peak_  = 0;
+            break;
+        case 5: engine_.set_lock_controls(!snap.lock_controls); break;
+        case 6: engine_.set_auto_apply_cars(!snap.auto_apply_cars); break;
+        case 7: engine_.set_auto_apply_models(!snap.auto_apply_models); break;
+        case 8: engine_.set_lock_sidewall(!snap.lock_sidewall); break;
+        case 9:
+            engine_.set_menu_key({ 0xDB, MOD_CTRL });
+            engine_.set_pad_menu_bind({ static_cast<uint16_t>(PAD_LB | PAD_DOWN) });
+            engine_.show_toast("Reset binds to Ctrl+[ & LB+Down", 2.4);
+            break;
+        default: break;
+        }
+        return;
+    }
+
+    if (!adv) {
+        switch (selected_row_) {
+        case 0: engine_.apply_builtin_preset(basic_preset_); break;
+        case 8: engine_.save_car_preset(); break;
+        case 9: engine_.settle_vehicle_on_ground(); break;
+        case 10: engine_.reset_current_to_stock(); break;
+        case 11: handle_toggle_ui_mode(); break;
+        default: break;
+        }
+        return;
+    }
+
     if (tab_ == Tab::Suspension) {
         if (selected_row_ == 0) {
             t.sync_axles = !t.sync_axles;
@@ -522,36 +702,36 @@ void UiMenu::handle_action_accept() {
             int slot = row - (pc + 7);
             if (slot >= 0 && slot < 5) engine_.load_custom_slot(slot);
         }
-    } else if (tab_ == Tab::Settings) {
-        switch (selected_row_) {
-        case 0: engine_.cycle_accent_color(+1); break;
-        case 1:
-            capturing_pad_ = false;
-            capturing_hotkey_ = true;
-            break;
-        case 2:
-            capturing_hotkey_  = false;
-            capturing_pad_     = true;
-            pad_capture_armed_ = false;
-            pad_capture_peak_  = 0;
-            break;
-        case 3: engine_.set_lock_controls(!snap.lock_controls); break;
-        case 4: engine_.set_auto_apply_cars(!snap.auto_apply_cars); break;
-        case 5: engine_.set_auto_apply_models(!snap.auto_apply_models); break;
-        case 6: engine_.set_lock_sidewall(!snap.lock_sidewall); break;
-        case 7:
-            engine_.set_menu_key({ 0xDB, MOD_CTRL });
-            engine_.set_pad_menu_bind({ static_cast<uint16_t>(PAD_LB | PAD_DOWN) });
-            engine_.show_toast("Reset binds to Ctrl+[ & LB+Down", 2.4);
-            break;
-        default: break;
-        }
     }
 }
 
 void UiMenu::handle_action_reset_item() {
     UiTelemetrySnapshot snap = engine_.snapshot_for_ui();
     VehicleTuning t = snap.tuning;
+
+    const bool adv = snap.advanced_mode;
+    const bool on_settings = adv ? (tab_ == Tab::Settings) : (basic_tab_ == 1);
+    if (on_settings) {
+        if (selected_row_ == 1) engine_.set_menu_pos_right(false);
+        else if (selected_row_ == 3) engine_.set_menu_key({ 0xDB, MOD_CTRL });
+        else if (selected_row_ == 4) engine_.set_pad_menu_bind({ static_cast<uint16_t>(PAD_LB | PAD_DOWN) });
+        return;
+    }
+    if (!adv) {
+        switch (selected_row_) {
+        case 1: t.front.ride_height_m = t.rear.ride_height_m = 0.0f; break;
+        case 2: t.front.air_ride_m    = t.rear.air_ride_m    = 0.0f; break;
+        case 3: t.front.wheel_size_scale = t.rear.wheel_size_scale = 1.0f; if (snap.lock_sidewall) t.front.rim_size_scale = t.rear.rim_size_scale = 1.0f; break;
+        case 4: t.front.rim_size_scale   = t.rear.rim_size_scale   = 1.0f; break;
+        case 5: t.front.wheel_width_scale = t.rear.wheel_width_scale = 1.0f; break;
+        case 6: t.front.track_width_m = t.rear.track_width_m = 0.0f; break;
+        case 7: t.front.camber_deg    = t.rear.camber_deg    = 0.0f; break;
+        default: return;
+        }
+        engine_.set_tuning(t, true);
+        engine_.show_toast("Reset parameter to stock", 1.4);
+        return;
+    }
 
     if (tab_ == Tab::Suspension) {
         switch (selected_row_) {
@@ -587,12 +767,6 @@ void UiMenu::handle_action_reset_item() {
         case 6: t.rear.camber_deg     = 0.0f; break;
         default: return;
         }
-    } else if (tab_ == Tab::Settings && selected_row_ == 1) {
-        engine_.set_menu_key({ 0xDB, MOD_CTRL });
-        return;
-    } else if (tab_ == Tab::Settings && selected_row_ == 2) {
-        engine_.set_pad_menu_bind({ static_cast<uint16_t>(PAD_LB | PAD_DOWN) });
-        return;
     } else {
         return;
     }
@@ -699,6 +873,8 @@ void UiMenu::on_key(uint32_t vk_code, int32_t down, uint32_t modifiers) {
             handle_tab_delta(+1);
         } else if (vk_code == 'R') {
             handle_action_reset_item();
+        } else if (vk_code == 'F') {
+            handle_toggle_ui_mode();
         }
     }
 }
@@ -936,6 +1112,7 @@ void UiMenu::process_gamepad_state(double dt_seconds, uint64_t packed) {
         engine_.set_menu_open_hint(open_);
         prev_nav_dirs_ = static_cast<uint16_t>((cur | stick_d) & (kPadUp | kPadDown | kPadLeft | kPadRight));
         pad_repeat_t_ = 0.0;
+        wake_overlay();
         return;
     }
     if (!open_) {
@@ -951,35 +1128,40 @@ void UiMenu::process_gamepad_state(double dt_seconds, uint64_t packed) {
     if (edge & kPadB) {
         if (capturing_hotkey_) {
             capturing_hotkey_ = false;
+            wake_overlay();
             return;
         }
         open_ = false;
         open_atomic_.store(false, std::memory_order_relaxed);
         engine_.set_menu_open_hint(false);
+        wake_overlay();
         return;
     }
     if (capturing_hotkey_) return;
-    if (edge & kPadLB)        handle_tab_delta(-1);
-    if (edge & kPadRB)        handle_tab_delta(+1);
-    if (nav_edge & kPadUp)    { handle_action_up(); pad_repeat_t_ = -0.25; }
-    if (nav_edge & kPadDown)  { handle_action_down(); pad_repeat_t_ = -0.25; }
-    if (nav_edge & kPadLeft)  { handle_action_adjust(-1, fine, coarse); pad_repeat_t_ = -0.25; }
-    if (nav_edge & kPadRight) { handle_action_adjust(+1, fine, coarse); pad_repeat_t_ = -0.25; }
-    if (edge & kPadA)         handle_action_accept();
-    if (edge & kPadX)         handle_action_reset_item();
+    bool did_action = false;
+    if (edge & kPadLB)        { handle_tab_delta(-1); did_action = true; }
+    if (edge & kPadRB)        { handle_tab_delta(+1); did_action = true; }
+    if (nav_edge & kPadUp)    { handle_action_up(); pad_repeat_t_ = -0.25; did_action = true; }
+    if (nav_edge & kPadDown)  { handle_action_down(); pad_repeat_t_ = -0.25; did_action = true; }
+    if (nav_edge & kPadLeft)  { handle_action_adjust(-1, fine, coarse); pad_repeat_t_ = -0.25; did_action = true; }
+    if (nav_edge & kPadRight) { handle_action_adjust(+1, fine, coarse); pad_repeat_t_ = -0.25; did_action = true; }
+    if (edge & kPadA)         { handle_action_accept(); did_action = true; }
+    if (edge & kPadX)         { handle_action_reset_item(); did_action = true; }
+    if (edge & kPadY)         { handle_toggle_ui_mode(); did_action = true; }
 
     if (nav_dirs != 0) {
         pad_repeat_t_ += dt_seconds;
         if (pad_repeat_t_ >= 0.055) {
             pad_repeat_t_ = 0.0;
-            if (nav_dirs & kPadLeft)  handle_action_adjust(-1, fine, coarse);
-            if (nav_dirs & kPadRight) handle_action_adjust(+1, fine, coarse);
-            if (nav_dirs & kPadUp)    handle_action_up();
-            if (nav_dirs & kPadDown)  handle_action_down();
+            if (nav_dirs & kPadLeft)  { handle_action_adjust(-1, fine, coarse); did_action = true; }
+            if (nav_dirs & kPadRight) { handle_action_adjust(+1, fine, coarse); did_action = true; }
+            if (nav_dirs & kPadUp)    { handle_action_up(); did_action = true; }
+            if (nav_dirs & kPadDown)  { handle_action_down(); did_action = true; }
         }
     } else {
         pad_repeat_t_ = 0.0;
     }
+    if (did_action) wake_overlay();
 }
 
 void UiMenu::tick_input(double dt_seconds) {
@@ -1040,6 +1222,8 @@ void UiMenu::render(const vise_draw_api_v1* d) {
 
     bool is_open_local = false;
     Tab  tab_local = Tab::Suspension;
+    int  basic_tab_local = 0;
+    int  basic_preset_local = 0;
     int  sel_local = 0;
     bool cap_hk_local  = false;
     bool cap_pad_local = false;
@@ -1047,6 +1231,8 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         std::lock_guard<std::mutex> lk(mtx_);
         is_open_local = open_;
         tab_local = tab_;
+        basic_tab_local = basic_tab_;
+        basic_preset_local = basic_preset_;
         sel_local = selected_row_;
         cap_hk_local  = capturing_hotkey_;
         cap_pad_local = capturing_pad_;
@@ -1082,23 +1268,28 @@ void UiMenu::render(const vise_draw_api_v1* d) {
 
     if (!is_open_local) return;
 
-    // Sleek Compact Carbon Black Panel (460px wide, matching VIInversePower v2.3)
-    const float panel_x = 28.0f * sc;
-    const float panel_y = 42.0f * sc;
+    // Sleek Compact Carbon Black Panel (460px wide, dockable Top-Left or Top-Right)
     const float panel_w = 460.0f * sc;
+    const float panel_x = snap.menu_pos_right ? (vw - panel_w - 28.0f * sc) : (28.0f * sc);
+    const float panel_y = 42.0f * sc;
     const float hdr_h   = 58.0f * sc;
     const float tab_h   = 30.0f * sc;
     const float row_h   = 31.0f * sc;
     const float ftr_h   = 48.0f * sc;
     const int   max_vis = 12;
 
+    const bool adv_local = snap.advanced_mode;
     RowList rows;
-    build_rows(static_cast<int>(tab_local), snap, cap_hk_local, cap_pad_local, rows);
+    if (adv_local) {
+        build_rows(static_cast<int>(tab_local), snap, cap_hk_local, cap_pad_local, rows);
+    } else {
+        build_basic_rows(basic_tab_local, snap, basic_preset_local, cap_hk_local, cap_pad_local, rows);
+    }
     int total_rows = rows.size();
 
     float body_h = 0.0f;
     int vis_rows = 0;
-    if (tab_local == Tab::LiveInfo) {
+    if (adv_local && tab_local == Tab::LiveInfo) {
         int wc = std::max(4, std::min(snap.wheel_count, 8));
         body_h = (36.0f + wc * 39.0f + 68.0f) * sc;
     } else {
@@ -1125,8 +1316,16 @@ void UiMenu::render(const vise_draw_api_v1* d) {
     if (d->draw_rect_outline) {
         d->draw_rect_outline(d->ctx, vpx, vpy, 36.0f * sc, 17.0f * sc, ac.r, ac.g, ac.b, 0.60f, 4.0f * sc, 1.0f * sc);
     }
-    draw_txt(d, vpx + 18.0f * sc, vpy + 1.5f * sc, "v1.3", 10.2f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.96f, VISE_TEXT_ALIGN_CENTER);
-    draw_txt(d, vpx + 44.0f * sc, panel_y + 13.5f * sc, "by Bepsi", 11.2f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
+    draw_txt(d, vpx + 18.0f * sc, vpy + 1.5f * sc, "v1.4", 10.2f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.96f, VISE_TEXT_ALIGN_CENTER);
+
+    float mpx = vpx + 42.0f * sc;
+    float mpw = adv_local ? 66.0f * sc : 46.0f * sc;
+    d->draw_rect(d->ctx, mpx, vpy, mpw, 17.0f * sc, 1.0f, 1.0f, 1.0f, 0.07f, 4.0f * sc);
+    if (d->draw_rect_outline) {
+        d->draw_rect_outline(d->ctx, mpx, vpy, mpw, 17.0f * sc, ac.r, ac.g, ac.b, 0.45f, 4.0f * sc, 1.0f * sc);
+    }
+    draw_txt(d, mpx + mpw * 0.5f, vpy + 1.5f * sc, adv_local ? "ADVANCED" : "BASIC", 9.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, ac.r, ac.g, ac.b, 0.96f, VISE_TEXT_ALIGN_CENTER);
+    draw_txt(d, mpx + mpw + 8.0f * sc, panel_y + 13.5f * sc, "by Bepsi", 11.0f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
 
     char badge[128];
     if (!snap.bridge_ready) {
@@ -1157,26 +1356,42 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         snap.controls_locked ? "CTRL LOCKED" : "VISE 1.0.2.1",
         10.2f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.95f, VISE_TEXT_ALIGN_CENTER);
 
-    // Tab bar (6 crisp tabs)
-    static const char* kTabNames[6] = { "SUSP", "WHEELS", "STANCE", "PRESETS", "INFO", "SETTINGS" };
+    // Tab bar (2 clean tabs in Basic Mode, 6 full tabs in Advanced Mode)
     const float tab_y = panel_y + hdr_h;
-    const float single_tw = panel_w / 6.0f;
     d->draw_rect(d->ctx, panel_x, tab_y, panel_w, tab_h, kDeepR, kDeepG, kDeepB, 0.88f, 0.0f);
-    for (int i = 0; i < 6; ++i) {
-        bool active = (i == static_cast<int>(tab_local));
-        float tx = panel_x + i * single_tw;
-        if (active) {
-            d->draw_rect(d->ctx, tx + 2.0f * sc, tab_y + 2.5f * sc, single_tw - 4.0f * sc, tab_h - 5.0f * sc, ac.r, ac.g, ac.b, 0.14f, 4.0f * sc);
-            d->draw_rect(d->ctx, tx + 7.0f * sc, tab_y + tab_h - 2.0f * sc, single_tw - 14.0f * sc, 2.0f * sc, ac.r, ac.g, ac.b, 0.98f, 1.0f * sc);
+    if (adv_local) {
+        static const char* kTabNames[6] = { "SUSP", "WHEELS", "STANCE", "PRESETS", "INFO", "SETTINGS" };
+        const float single_tw = panel_w / 6.0f;
+        for (int i = 0; i < 6; ++i) {
+            bool active = (i == static_cast<int>(tab_local));
+            float tx = panel_x + i * single_tw;
+            if (active) {
+                d->draw_rect(d->ctx, tx + 2.0f * sc, tab_y + 2.5f * sc, single_tw - 4.0f * sc, tab_h - 5.0f * sc, ac.r, ac.g, ac.b, 0.14f, 4.0f * sc);
+                d->draw_rect(d->ctx, tx + 7.0f * sc, tab_y + tab_h - 2.0f * sc, single_tw - 14.0f * sc, 2.0f * sc, ac.r, ac.g, ac.b, 0.98f, 1.0f * sc);
+            }
+            draw_txt(d, tx + single_tw * 0.5f, tab_y + 7.5f * sc, kTabNames[i], 10.4f * sc,
+                active ? VISE_TEXT_WEIGHT_SEMIBOLD : VISE_TEXT_WEIGHT_REGULAR,
+                1.0f, 1.0f, 1.0f, active ? 0.98f : 0.62f, VISE_TEXT_ALIGN_CENTER);
         }
-        draw_txt(d, tx + single_tw * 0.5f, tab_y + 7.5f * sc, kTabNames[i], 10.4f * sc,
-            active ? VISE_TEXT_WEIGHT_SEMIBOLD : VISE_TEXT_WEIGHT_REGULAR,
-            1.0f, 1.0f, 1.0f, active ? 0.98f : 0.62f, VISE_TEXT_ALIGN_CENTER);
+    } else {
+        static const char* kBasicTabNames[2] = { "QUICK TUNE", "SETTINGS" };
+        const float single_tw = panel_w * 0.5f;
+        for (int i = 0; i < 2; ++i) {
+            bool active = (i == basic_tab_local);
+            float tx = panel_x + i * single_tw;
+            if (active) {
+                d->draw_rect(d->ctx, tx + 4.0f * sc, tab_y + 2.5f * sc, single_tw - 8.0f * sc, tab_h - 5.0f * sc, ac.r, ac.g, ac.b, 0.14f, 4.0f * sc);
+                d->draw_rect(d->ctx, tx + 14.0f * sc, tab_y + tab_h - 2.0f * sc, single_tw - 28.0f * sc, 2.0f * sc, ac.r, ac.g, ac.b, 0.98f, 1.0f * sc);
+            }
+            draw_txt(d, tx + single_tw * 0.5f, tab_y + 7.5f * sc, kBasicTabNames[i], 10.8f * sc,
+                active ? VISE_TEXT_WEIGHT_SEMIBOLD : VISE_TEXT_WEIGHT_REGULAR,
+                1.0f, 1.0f, 1.0f, active ? 0.98f : 0.62f, VISE_TEXT_ALIGN_CENTER);
+        }
     }
 
     const float body_y = tab_y + tab_h + 8.0f * sc;
 
-    if (tab_local == Tab::LiveInfo) {
+    if (adv_local && tab_local == Tab::LiveInfo) {
         char status_line[120];
         std::snprintf(status_line, sizeof(status_line), "Status: %s", snap.status_message);
         draw_txt(d, panel_x + 14.0f * sc, body_y, status_line, 11.4f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, ac.r, ac.g, ac.b, 0.96f);
@@ -1217,7 +1432,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 62.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 54.0f * sc, 1.0f, 1.0f, 1.0f, 0.04f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.0f * sc, 54.0f * sc, ac.r, ac.g, ac.b, 0.96f, 1.5f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.3.2  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.4.0  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 22.5f * sc, "Disclaimer: Independent GTA VI mod by Bepsi (Frame-Gen Safe).", 10.3f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 36.5f * sc, "Not affiliated with or endorsed by the original VStancer team.", 10.1f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
     } else {
@@ -1296,7 +1511,8 @@ void UiMenu::render(const vise_draw_api_v1* d) {
                 }
                 draw_txt(d, bx + bw * 0.5f, by + 3.0f * sc, r.val_text, 10.8f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f, VISE_TEXT_ALIGN_CENTER);
             } else if (r.kind == RowDef::Kind::Cycle) {
-                if (tab_local == Tab::Settings && idx == 0) {
+                const bool on_settings_view = adv_local ? (tab_local == Tab::Settings) : (basic_tab_local == 1);
+                if (on_settings_view && idx == 2) {
                     float sw = 11.0f * sc;
                     d->draw_rect(d->ctx, rx + rw - 142.0f * sc, ry + 9.0f * sc, sw, sw, ac.r, ac.g, ac.b, 0.98f, 3.0f * sc);
                 }
@@ -1332,7 +1548,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
             11.0f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.94f, 0.96f, 1.0f, 0.94f);
         char hint_line[160];
         std::snprintf(hint_line, sizeof(hint_line),
-            "Q/E Tabs  |  Arrows Edit  |  R Reset  |  %s Close",
+            "Q/E Tabs  |  Arrows Edit  |  F/Y Mode  |  R Reset  |  %s Close",
             format_hotkey(snap.menu_key).c_str());
         draw_txt(d, panel_x + 14.0f * sc, ftr_y + 26.0f * sc, hint_line, 10.2f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.70f, 0.75f, 0.82f, 0.90f);
         return;

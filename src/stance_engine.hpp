@@ -38,6 +38,8 @@ struct UiTelemetrySnapshot {
     bool                 lock_sidewall      = true;
     bool                 lock_controls      = true;
     bool                 controls_locked    = false;
+    bool                 advanced_mode      = false;
+    bool                 menu_pos_right     = false;
     AccentColor          accent_color       = AccentColor::Magenta;
     HotkeyBinding        menu_key           = { 0xDB, MOD_CTRL };
     PadBinding           pad_menu_bind      = { static_cast<uint16_t>(PAD_LB | PAD_DOWN) };
@@ -103,6 +105,15 @@ public:
     void          cycle_pad_menu_bind(int dir);
     AccentColor   accent_color() const;
     void          cycle_accent_color(int dir);
+    bool          advanced_mode() const noexcept { return advanced_mode_atomic_.load(std::memory_order_relaxed); }
+    void          set_advanced_mode(bool adv);
+    void          toggle_advanced_mode();
+    bool          menu_pos_right() const noexcept { return menu_pos_right_atomic_.load(std::memory_order_relaxed); }
+    void          set_menu_pos_right(bool right);
+    void          toggle_menu_pos();
+    int           last_tab() const noexcept { return last_tab_atomic_.load(std::memory_order_relaxed); }
+    int           last_basic_tab() const noexcept { return last_basic_tab_atomic_.load(std::memory_order_relaxed); }
+    void          set_last_tabs(int adv_tab, int basic_tab);
     OverlayMode   overlay_mode() const noexcept { return overlay_mode_; }
 
 private:
@@ -170,6 +181,11 @@ private:
     std::atomic<bool> in_vehicle_atomic_{ false };
     std::atomic<bool> lock_controls_atomic_{ true };
     std::atomic<bool> has_car_presets_to_apply_{ false };
+    std::atomic<bool> advanced_mode_atomic_{ false };
+    std::atomic<bool> menu_pos_right_atomic_{ false };
+    std::atomic<bool> pending_work_atomic_{ false };
+    std::atomic<int>  last_tab_atomic_{ 0 };
+    std::atomic<int>  last_basic_tab_atomic_{ 0 };
     std::atomic<uint16_t> pad_bind_atomic_{ static_cast<uint16_t>(PAD_LB | PAD_DOWN) };
     bool              we_set_menu_open_       = false;
     bool              we_set_input_capture_   = false;
@@ -209,6 +225,10 @@ private:
     bool     auto_apply_models_  = true;
     bool     lock_sidewall_      = true;
     bool     lock_controls_      = true;
+    bool     advanced_mode_      = false;
+    bool     menu_pos_right_     = false;
+    int      last_tab_           = 0;
+    int      last_basic_tab_     = 0;
 
     // Live vehicle tracking
     bool                             in_vehicle_       = false;

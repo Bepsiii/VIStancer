@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$TargetDir = "",
     [switch]$Uninstall,
     [switch]$RemoveData
@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 Write-Host ""
 Write-Host "============================================================" -ForegroundColor Magenta
-Write-Host "  VIStancer v1.1.0 Installer  |  Created by Bepsi" -ForegroundColor Cyan
+Write-Host "  VIStancer v1.4.0 Installer  |  Created by Bepsi" -ForegroundColor Cyan
 Write-Host "  GTA VI 1.0.2.1 / VI Script Extender (VISE) / VODKA" -ForegroundColor Gray
 Write-Host "  Disclaimer: Independent mod, not affiliated with VStancer" -ForegroundColor DarkGray
 Write-Host "============================================================" -ForegroundColor Magenta
@@ -149,21 +149,14 @@ if (Test-Path $dstPresets) {
     Write-Host "[OK] Installed starter presets file $dstPresets" -ForegroundColor Green
 }
 
-# Check vise.ini overlay setting
+# Verify VISE configuration presence (external Frame-Gen-safe overlay works regardless of enable_overlay)
 $viseIni = Join-Path $runnerDir "vise.ini"
 if (Test-Path $viseIni) {
-    $iniText = Get-Content -Raw $viseIni
-    if ($iniText -match "(?im)^\s*enable_overlay\s*=\s*false\b") {
-        Write-Host ""
-        Write-Host "[WARN] Your vise.ini has 'enable_overlay = false'!" -ForegroundColor Yellow
-        Write-Host "       Set 'enable_overlay = true' in $viseIni so VIStancer's menu can draw." -ForegroundColor Yellow
-    } else {
-        Write-Host "[OK] VISE overlay check passed ($viseIni)" -ForegroundColor Green
-    }
+    Write-Host "[OK] VISE configuration detected ($viseIni) — Frame-Gen safe external overlay ready" -ForegroundColor Green
 }
 
 Write-Host ""
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "Launch GTA VI through VODKA (Mods -> VISE enabled), enter a vehicle," -ForegroundColor White
-Write-Host "and press F6 (or LB/L1 + D-Pad Down) to open VIStancer." -ForegroundColor White
+Write-Host "and press Ctrl + [ (or LB/L1 + D-Pad Down) to open VIStancer." -ForegroundColor White
 Write-Host ""

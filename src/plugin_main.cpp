@@ -106,6 +106,11 @@ static void VISE_CALL cb_key(void* user, uint32_t vk_code, int32_t down, uint32_
     if (st->ext_overlay) st->ext_overlay->wake();
 }
 
+static void wake_ext_overlay_cb(void* ctx) {
+    auto* ov = static_cast<vstancer::ExternalOverlay*>(ctx);
+    if (ov) ov->wake();
+}
+
 static void VISE_CALL cb_evt_toggle(void* user, vise_str_view_t, vise_str_view_t) {
     auto* st = static_cast<PluginState*>(user);
     if (st && st->menu) st->menu->toggle();
@@ -145,7 +150,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     info->abi_major = VISE_ABI_MAJOR;
     info->abi_minor = host->abi_minor;
     info->name      = sv("VIStancer");
-    info->version   = sv("1.3.2");
+    info->version   = sv("1.4.0");
     info->author    = sv("Bepsi");
 
     auto* st = new PluginState();
@@ -155,6 +160,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 
     std::string plugin_dir = resolve_plugin_dir();
     st->engine->init(host, plugin_dir);
+    st->menu->sync_from_engine();
     st->use_external_overlay = (st->engine->overlay_mode() == vstancer::OverlayMode::External);
 
     if (host->register_tick) {
@@ -164,6 +170,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         // External Direct2D overlay handles keyboard via multi-plugin WH_KEYBOARD_LL
         // (works in Frame-Generation Safe Mode where VISE skips DX12 WndProc hooks!)
         st->ext_overlay = std::make_unique<vstancer::ExternalOverlay>(*st->menu);
+        st->menu->set_wake_callback(&wake_ext_overlay_cb, st->ext_overlay.get());
     } else {
         if (host->register_key) {
             host->register_key(host->ctx, &cb_key, st, &st->h_key);
@@ -184,8 +191,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         std::string hk = vstancer::format_hotkey(st->engine->menu_key());
         std::string pb = vstancer::format_pad_binding(st->engine->pad_menu_bind());
         std::string msg = st->use_external_overlay
-            ? "[VIStancer] Loaded v1.3.2 by Bepsi (Carbon Black Frame-Gen-safe overlay; not affiliated with the original VStancer team) - Press " + hk + " (or " + pb + ") to open"
-            : "[VIStancer] Loaded v1.3.2 by Bepsi (in-process VISE HUD; not affiliated with the original VStancer team) - Press " + hk + " (or " + pb + ") to open";
+            ? "[VIStancer] Loaded v1.4.0 by Bepsi (Basic/Advanced Carbon Black Frame-Gen-safe overlay; not affiliated with the original VStancer team) - Press " + hk + " (or " + pb + ") to open"
+            : "[VIStancer] Loaded v1.4.0 by Bepsi (Basic/Advanced in-process VISE HUD; not affiliated with the original VStancer team) - Press " + hk + " (or " + pb + ") to open";
         host->log(host->ctx, VISE_LOG_INFO, sv(msg.c_str()));
     }
     return VISE_OK;
@@ -207,6 +214,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
         }
     }
 
+    if (st->menu)        st->menu->set_wake_callback(nullptr, nullptr);
     if (st->ext_overlay) st->ext_overlay->shutdown();
     if (st->menu)        st->menu->shutdown();
     if (st->engine)      st->engine->shutdown();

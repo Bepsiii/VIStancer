@@ -4,6 +4,23 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.4.0] - 2026-12-26
+
+> **Thank you for 1,000+ combined downloads across GitHub, GTA6-Mods, and LibertyCity!**
+
+### Added
+- **Basic & Advanced UI Modes (`F` Key / `Y` / `Triangle` / `SETTINGS`):**
+  - **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Streamlined one-screen 12-row tuner (zero scrolling) with Quick Presets, synced all-wheel Ride Height, Air Ride/Slam, Wheel Size, **Rim Size**, Wheel Width, Track Width/Poke, Camber Angle, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
+  - **Advanced Mode (`SUSP` | `WHEELS` | `STANCE` | `PRESETS` | `INFO` | `SETTINGS`):** Unlocks all independent Front/Rear axle suspension, wheel/rim, stance, Custom Slots 1–5, and real-time wheel telemetry tabs.
+  - Instant one-tap switching via **`F`** (keyboard), **`Y` / `Triangle`** (controller), or `SETTINGS`, with a live `BASIC` / `ADVANCED` badge in the header.
+- **Menu Position Toggle (`Top-Left` | `Top-Right`):** Dock VIStancer to either top corner of the screen live inside `SETTINGS` (`menu_position = left | right`).
+- **Full Last-Settings Persistence Across Restarts:** Automatically remembers and immediately flushes your last `ui_mode` (Basic/Advanced), `menu_position`, active tab, accent colour, hotkeys, controller bind, and toggles in `VIStancer.ini` — even across sudden exits.
+- **VISE `1.0+` One-Folder Package Support (`vise.mod.json`):** Release ZIPs now include a `vise.mod.v1` manifest at the archive root for drag-and-drop VISE Manager installation while remaining 100% compatible with `Install-VIStancer.cmd` and manual `plugins\` installs.
+
+### Improved & Fixed
+- **Zero-Lock 60 Hz Cruising & Ultra-Low Idle Overlay CPU:** Added lock-free `pending_work_atomic_` gating on the script tick (zero mutex locks during normal driving), lock-free `needs_render()` fast-path in `ExternalOverlay` (skips all Win32 foreground/client queries and sleeps 160 ms when closed), stack UTF-16 buffers for text drawing, and `<1 ms` gamepad wake callbacks.
+- **Fixed Accent Colour Swatch & Installer Script:** Fixed the `SETTINGS` accent colour preview swatch position for both Basic & Advanced modes, removed the outdated `enable_overlay = false` installer warning, and fixed a typo in `Install-VIStancer.ps1`.
+
 ## [1.3.2] - 2026-12-26
 
 ### Fixed
