@@ -98,6 +98,83 @@ static bool is_tuning_stock(const VehicleTuning& t) noexcept {
     return is_axle_stock(t.front) && is_axle_stock(t.rear);
 }
 
+static uint32_t f32_to_u32(float v) noexcept {
+    uint32_t u = 0;
+    std::memcpy(&u, &v, sizeof(u));
+    return u;
+}
+
+static float u32_to_f32(uint32_t u) noexcept {
+    float v = 0.0f;
+    std::memcpy(&v, &u, sizeof(v));
+    return v;
+}
+
+static bool wheels_drifted_from_tuning(
+    const std::vector<gta6::RawWheelState>& stock_vec,
+    const gta6::RawWheelState* live_wheels,
+    int live_count,
+    const VehicleTuning& tuning,
+    bool& out_visual_drift) noexcept
+{
+    out_visual_drift = false;
+    bool any_drift = false;
+    const int check_n = std::min(static_cast<int>(stock_vec.size()), live_count);
+    for (int i = 0; i < check_n; ++i) {
+        const auto& sw = stock_vec[i];
+        const auto& lw = live_wheels[i];
+        const AxleTuning& ax = (lw.is_rear && !tuning.sync_axles) ? tuning.rear : tuning.front;
+
+        float base_tyre_r = sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius;
+        float base_rim_r  = sw.stock_rim_radius  > 0.04f ? sw.stock_rim_radius  : sw.rim_radius;
+        float base_tyre_w = sw.stock_tyre_width  > 0.05f ? sw.stock_tyre_width  : sw.tyre_width;
+        float base_vis_w  = sw.stock_vis_width   > 0.05f ? sw.stock_vis_width   : base_tyre_w;
+
+        float expect_r   = base_tyre_r * ax.wheel_size_scale;
+        float expect_rim = std::min(base_rim_r * ax.rim_size_scale, expect_r * 0.96f);
+        float expect_w   = base_vis_w * ax.wheel_width_scale;
+        float expect_trk = sw.track_offset + ax.track_width_m;
+        float expect_hub = sw.hub_offset   + ax.hub_offset_m;
+        float expect_cmb = sw.camber_rad   + ax.camber_deg * kDegToRad;
+        float expect_h   = sw.susp_height  + ax.ride_height_m;
+        float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
+
+        bool vis_drift =
+            std::fabs(lw.tyre_radius  - expect_r)   > 0.008f ||
+            std::fabs(lw.rim_radius   - expect_rim) > 0.008f ||
+            std::fabs(lw.vis_width    - expect_w)   > 0.008f ||
+            std::fabs(lw.track_offset - expect_trk) > 0.004f ||
+            std::fabs(lw.hub_offset   - expect_hub) > 0.004f ||
+            std::fabs(lw.camber_rad   - expect_cmb) > 0.006f;
+
+        bool susp_drift =
+            std::fabs(lw.susp_height     - expect_h)   > 0.005f ||
+            std::fabs(lw.hydraulic_raise - expect_hyd) > 0.005f;
+
+        if (vis_drift) {
+            out_visual_drift = true;
+            any_drift = true;
+        } else if (susp_drift) {
+            any_drift = true;
+        }
+    }
+    return any_drift;
+}
+
+static float compute_max_tyre_growth(
+    const std::vector<gta6::RawWheelState>& stock_vec,
+    const VehicleTuning& tuning) noexcept
+{
+    float max_growth = 0.0f;
+    for (const auto& sw : stock_vec) {
+        const AxleTuning& ax = (sw.is_rear && !tuning.sync_axles) ? tuning.rear : tuning.front;
+        float base_r = sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius;
+        float growth = base_r * (ax.wheel_size_scale - 1.0f);
+        if (growth > max_growth) max_growth = growth;
+    }
+    return max_growth;
+}
+
 } // namespace
 
 void StanceEngine::log(vise_log_level_t lvl, const std::string& msg) const {
@@ -269,10 +346,13 @@ void StanceEngine::resolve_natives() {
     resolve("ENTITY::DOES_ENTITY_EXIST",              h_does_entity_exist_);
     resolve("ENTITY::IS_ENTITY_A_VEHICLE",            h_is_entity_vehicle_);
     resolve("ENTITY::GET_ENTITY_MODEL",               h_get_entity_model_);
-    resolve("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY",h_set_on_ground_);
+    resolve("VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY",  h_set_on_ground_);
     resolve("VEHICLE::SET_CAN_ADJUST_GROUND_CLEARANCE", h_set_can_clearance_);
-    resolve("VEHICLE::SET_VEHICLE_TYRE_FIXED",        h_set_tyre_fixed_);
-    resolve("PAD::DISABLE_CONTROL_ACTION",            h_disable_control_);
+    resolve("VEHICLE::SET_VEHICLE_TYRE_FIXED",          h_set_tyre_fixed_);
+    resolve("PAD::DISABLE_CONTROL_ACTION",              h_disable_control_);
+    resolve("ENTITY::GET_ENTITY_COORDS",                h_get_entity_coords_);
+    resolve("ENTITY::SET_ENTITY_COORDS_NO_OFFSET",      h_set_entity_coords_no_offset_);
+    resolve("PHYSICS::ACTIVATE_PHYSICS",                h_activate_physics_);
 
     natives_resolved_ = (h_player_ped_id_ != 0 && h_get_veh_using_ != 0 && h_does_entity_exist_ != 0);
     if (natives_resolved_) {
@@ -306,7 +386,8 @@ bool StanceEngine::call_native_get_veh(uint64_t ped_lo, uint64_t ped_hi, bool in
 }
 
 void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_hi) {
-    if (!has_car_presets_to_apply_.load(std::memory_order_relaxed)) return;
+    const bool watching_exit = (post_exit_watch_s_ > 0.0);
+    if (!has_car_presets_to_apply_.load(std::memory_order_relaxed) && !watching_exit) return;
 
     uint64_t veh_lo = 0, veh_hi = 0;
     if (!call_native_get_veh(ped_lo, ped_hi, true, veh_lo, veh_hi)) {
@@ -316,9 +397,8 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
         return;
     }
 
-    // Fast path: if the player's last vehicle handle hasn't changed since we already checked it,
-    // skip all entity, model, plate, and wheel memory reads completely!
-    if (veh_lo == last_foot_veh_lo_ && veh_hi == last_foot_veh_hi_ && last_foot_veh_ptr_ != nullptr) {
+    // Fast path: when NOT in the post-exit watch window, skip re-scanning an unchanged parked vehicle
+    if (!watching_exit && veh_lo == last_foot_veh_lo_ && veh_hi == last_foot_veh_hi_ && last_foot_veh_ptr_ != nullptr) {
         return;
     }
 
@@ -331,34 +411,84 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
     void* wheel_mgr = veh_ptr ? gta6::seh_get_wheel_manager(game_, veh_ptr) : nullptr;
     if (!veh_ptr || !wheel_mgr) return;
 
-    // Cache this handle/pointer pair so we don't re-scan this same parked car every second
-    last_foot_veh_lo_  = veh_lo;
-    last_foot_veh_hi_  = veh_hi;
-    last_foot_veh_ptr_ = veh_ptr;
-
+    // 1. If we already know this vehicle (e.g. just stepped out of it, and VI Persistence 60 cars
+    //    re-synced mods/wheels on exit), verify its fitment didn't drift and re-apply if needed!
+    bool already_known = false;
+    VehicleStockSnapshot known_stock{};
+    VehicleTuning known_tuning{};
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        if (!auto_apply_cars_ || car_presets_.empty()) return;
-        if (stock_by_veh_.find(veh_ptr) != stock_by_veh_.end()) return;
+        auto it_s = stock_by_veh_.find(veh_ptr);
+        if (it_s != stock_by_veh_.end()) {
+            already_known = true;
+            known_stock = it_s->second;
+            auto it_t = tuning_by_veh_.find(veh_ptr);
+            if (it_t != tuning_by_veh_.end()) {
+                known_tuning = it_t->second;
+            }
+        }
     }
 
+    if (already_known) {
+        if (!is_tuning_stock(known_tuning)) {
+            gta6::RawWheelState raw_wheels[16]{};
+            int wheel_count = gta6::seh_read_wheels(game_, wheel_mgr, raw_wheels, 16);
+            if (wheel_count > 0) {
+                bool vis_drift = false;
+                if (wheels_drifted_from_tuning(known_stock.wheels, raw_wheels, wheel_count, known_tuning, vis_drift)) {
+                    call_native_allow_clearance(veh_lo, veh_hi);
+                    apply_tuning_live(veh_ptr, wheel_mgr, known_stock, known_tuning, true);
+                }
+            }
+        }
+        if (!watching_exit) {
+            last_foot_veh_lo_  = veh_lo;
+            last_foot_veh_hi_  = veh_hi;
+            last_foot_veh_ptr_ = veh_ptr;
+        }
+        return;
+    }
+
+    // 2. Newly seen parked vehicle: check saved car/model presets
     uint32_t model_hash = 0;
     call_native_h_to_u32(h_get_entity_model_, veh_lo, veh_hi, model_hash);
     if (model_hash == 0) return;
 
     char plate_buf[9] = {};
-    if (!gta6::seh_read_vehicle_plate(game_, veh_ptr, plate_buf)) return;
-    std::string plate(plate_buf);
+    bool has_plate = gta6::seh_read_vehicle_plate(game_, veh_ptr, plate_buf);
+    std::string plate = has_plate ? std::string(plate_buf) : std::string();
     std::string key = make_car_key(model_hash, plate);
-    if (key.empty()) return;
 
+    bool matched = false;
     VehicleTuning matched_tuning{};
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        if (!auto_apply_cars_) return;
-        auto it_cp = car_presets_.find(key);
-        if (it_cp == car_presets_.end()) return;
-        matched_tuning = it_cp->second;
+        if (auto_apply_cars_ && !key.empty()) {
+            auto it_cp = car_presets_.find(key);
+            if (it_cp != car_presets_.end()) {
+                matched = true;
+                matched_tuning = it_cp->second;
+            }
+        }
+        if (!matched && auto_apply_models_) {
+            auto it_mp = model_presets_.find(model_hash);
+            if (it_mp != model_presets_.end()) {
+                matched = true;
+                matched_tuning = it_mp->second;
+            }
+        }
+    }
+
+    if (!matched) {
+        // Don't permanently cache a newly-spawned car with empty/BOBRU placeholder plate while
+        // watching post-exit (e.g. persistence mod may assign its saved plate a moment later).
+        bool placeholder_plate = plate.empty() || plate == "BOBRU" || plate == "B0BRU";
+        if (!watching_exit && !placeholder_plate) {
+            last_foot_veh_lo_  = veh_lo;
+            last_foot_veh_hi_  = veh_hi;
+            last_foot_veh_ptr_ = veh_ptr;
+        }
+        return;
     }
 
     gta6::RawWheelState raw_wheels[16]{};
@@ -377,6 +507,10 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
         tuning_by_veh_[veh_ptr] = matched_tuning;
         stock_copy = snap;
     }
+
+    last_foot_veh_lo_  = veh_lo;
+    last_foot_veh_hi_  = veh_hi;
+    last_foot_veh_ptr_ = veh_ptr;
 
     call_native_allow_clearance(veh_lo, veh_hi);
     apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, matched_tuning, true);
@@ -418,6 +552,55 @@ void StanceEngine::call_native_settle(uint64_t lo, uint64_t hi) {
     ctx.args[3] = 0;
     ctx.args[4] = 1;
     host_->invoke_native(host_->ctx, h_set_on_ground_, &ctx);
+}
+
+void StanceEngine::call_native_activate_physics(uint64_t lo, uint64_t hi) {
+    if (!host_ || !host_->invoke_native || h_activate_physics_ == 0) return;
+    vise_native_ctx_v1 ctx{};
+    ctx.size = sizeof(ctx);
+    ctx.arg_count = 2;
+    ctx.args[0] = lo;
+    ctx.args[1] = hi;
+    host_->invoke_native(host_->ctx, h_activate_physics_, &ctx);
+}
+
+void StanceEngine::call_native_lift_and_settle(uint64_t lo, uint64_t hi, float lift_z) {
+    if (!host_ || !host_->invoke_native) return;
+
+    // Gently lift the vehicle slightly above the road before settling so oversized wheels
+    // (e.g. enlarged monster truck front tires) drop cleanly onto the pavement from above.
+    if (lift_z > 0.01f && h_get_entity_coords_ != 0 && h_set_entity_coords_no_offset_ != 0) {
+        vise_native_ctx_v1 gctx{};
+        gctx.size = sizeof(gctx);
+        gctx.arg_count = 3; // ENTITY::GET_ENTITY_COORDS (h, b -> v3)
+        gctx.args[0] = lo;
+        gctx.args[1] = hi;
+        gctx.args[2] = 1;
+        if (host_->invoke_native(host_->ctx, h_get_entity_coords_, &gctx) == VISE_OK && gctx.return_count >= 2) {
+            float x = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] & 0xFFFFFFFFull));
+            float y = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] >> 32u));
+            float z = u32_to_f32(static_cast<uint32_t>(gctx.returns[1] & 0xFFFFFFFFull));
+            if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+                vise_native_ctx_v1 sctx{};
+                sctx.size = sizeof(sctx);
+                // GTA VI 1.0.2.1 exact ABI: ENTITY::SET_ENTITY_COORDS_NO_OFFSET (h, v3, b, b, b, f32 -> void)
+                // VISE Vec3 packs into 2 uint64_t cells (x|y<<32, z), so total arg_count = 8.
+                sctx.arg_count = 8;
+                sctx.args[0] = lo;
+                sctx.args[1] = hi;
+                sctx.args[2] = static_cast<uint64_t>(f32_to_u32(x)) | (static_cast<uint64_t>(f32_to_u32(y)) << 32u);
+                sctx.args[3] = static_cast<uint64_t>(f32_to_u32(z + lift_z));
+                sctx.args[4] = 0;
+                sctx.args[5] = 0;
+                sctx.args[6] = 0;
+                sctx.args[7] = 0;
+                host_->invoke_native(host_->ctx, h_set_entity_coords_no_offset_, &sctx);
+            }
+        }
+    }
+
+    call_native_activate_physics(lo, hi);
+    call_native_settle(lo, hi);
 }
 
 void StanceEngine::call_native_allow_clearance(uint64_t lo, uint64_t hi) {
@@ -593,6 +776,13 @@ void StanceEngine::resolve_input_lock_exports() {
     if (HMODULE vh = GetModuleHandleA("ViceHook.dll")) {
         fn_vh_block_game_input_ = reinterpret_cast<void*>(GetProcAddress(vh, "blockGameInput"));
     }
+}
+
+bool StanceEngine::is_other_vise_menu_open() const {
+    if (!host_ || !host_->is_menu_open) return false;
+    int32_t mopen = 0;
+    if (host_->is_menu_open(host_->ctx, &mopen) != VISE_OK) return false;
+    return (mopen != 0) && !we_set_menu_open_ && !controls_locked_.load(std::memory_order_relaxed);
 }
 
 void StanceEngine::set_game_controls_locked(bool locked) {
@@ -780,6 +970,11 @@ void StanceEngine::on_tick(double dt_seconds) {
         susp_target_count_ = 0;
         if (in_vehicle_atomic_.load(std::memory_order_relaxed)) {
             in_vehicle_atomic_.store(false, std::memory_order_relaxed);
+            last_foot_veh_lo_  = 0;
+            last_foot_veh_hi_  = 0;
+            last_foot_veh_ptr_ = nullptr;
+            post_exit_watch_s_ = 8.0; // Watch parked car for 8s after exit (catches VI Persistence exit sync!)
+            last_veh_scan_s_   = 0.25;
             std::lock_guard<std::mutex> lk(mtx_);
             in_vehicle_ = false;
             cur_veh_ptr_ = nullptr;
@@ -793,11 +988,16 @@ void StanceEngine::on_tick(double dt_seconds) {
             pending_settle_ = false;
             pending_fix_tyres_ = false;
         }
+        if (post_exit_watch_s_ > 0.0) {
+            post_exit_watch_s_ = std::max(0.0, post_exit_watch_s_ - dt_seconds);
+        }
         // Periodically check player's last/personal vehicle while on foot so saved cars
-        // get their stance restored right away after loading a save or returning to them.
-        if (has_car_presets_to_apply_.load(std::memory_order_relaxed)) {
+        // get their stance restored right away after loading a save, returning, or exiting a persisted car.
+        const bool watching_exit = (post_exit_watch_s_ > 0.0);
+        if (has_car_presets_to_apply_.load(std::memory_order_relaxed) || watching_exit) {
+            const double scan_period = watching_exit ? 0.50 : 1.0;
             last_veh_scan_s_ += dt_seconds;
-            if (last_veh_scan_s_ >= 1.0 && (ped_lo != 0 || ped_hi != 0)) {
+            if (last_veh_scan_s_ >= scan_period && (ped_lo != 0 || ped_hi != 0)) {
                 last_veh_scan_s_ = 0.0;
                 maybe_auto_apply_last_vehicle(ped_lo, ped_hi);
             }
@@ -942,11 +1142,9 @@ void StanceEngine::on_tick(double dt_seconds) {
             auto it_t = tuning_by_veh_.find(veh_ptr);
             if (it_t != tuning_by_veh_.end()) {
                 cur_tuning_ = it_t->second;
-                if (std::fabs(cur_tuning_.front.ride_height_m) > 0.0005f ||
-                    std::fabs(cur_tuning_.front.air_ride_m)    > 0.0005f ||
-                    std::fabs(cur_tuning_.rear.ride_height_m)  > 0.0005f ||
-                    std::fabs(cur_tuning_.rear.air_ride_m)     > 0.0005f) {
+                if (!is_tuning_stock(cur_tuning_)) {
                     dirty_apply_ = true;
+                    dirty_visuals_ = true;
                 }
             } else {
                 cur_tuning_ = VehicleTuning{};
@@ -955,12 +1153,13 @@ void StanceEngine::on_tick(double dt_seconds) {
 
         cur_stock_wheels_ = stock_by_veh_[veh_ptr].wheels;
 
-        // All-wheel drift watchdog & mod-shop compatibility:
+        // All-wheel drift watchdog & mod-shop / persistence-mod compatibility:
         // - If this vehicle has NO active VIStancer edits (stock tuning), NEVER overwrite it;
         //   instead refresh the stock snapshot so mod-shop upgrades (e.g. Off-Road Lift Kits,
         //   new tyres/rims) are respected cleanly as the new baseline.
-        // - If VIStancer edits ARE active and the mod shop swapped base tyres/rims, update the
-        //   base stock wheel dimensions before re-applying.
+        // - If VIStancer edits ARE active, detect both mod-shop wheel swaps AND any wheel/fitment
+        //   reset (camber, track width, hub offset, rim size, width, radius, height, air-ride)
+        //   caused by persistence mods (e.g. VI Persistence 60 cars) or repairs.
         if (watchdog_accum_s_ >= 0.50 && !dirty_apply_ && !pending_reset_) {
             watchdog_accum_s_ = 0.0;
             if (is_tuning_stock(cur_tuning_)) {
@@ -983,16 +1182,12 @@ void StanceEngine::on_tick(double dt_seconds) {
                         dirty_apply_   = true;
                         dirty_visuals_ = true;
                     }
-                    const AxleTuning& ax = (lw.is_rear && !cur_tuning_.sync_axles) ? cur_tuning_.rear : cur_tuning_.front;
-                    float expect_r   = (sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius) * ax.wheel_size_scale;
-                    float expect_h   = sw.susp_height + ax.ride_height_m;
-                    float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
-                    if (std::fabs(lw.tyre_radius - expect_r) > 0.008f ||
-                        std::fabs(lw.susp_height - expect_h) > 0.005f ||
-                        std::fabs(lw.hydraulic_raise - expect_hyd) > 0.005f) {
-                        dirty_apply_ = true;
-                        if (std::fabs(lw.tyre_radius - expect_r) > 0.008f) dirty_visuals_ = true;
-                    }
+                }
+                bool vis_drift = false;
+                if (wheels_drifted_from_tuning(stock_vec, live_wheels_.data(),
+                                               static_cast<int>(live_wheels_.size()), cur_tuning_, vis_drift)) {
+                    dirty_apply_ = true;
+                    if (vis_drift) dirty_visuals_ = true;
                 }
                 cur_stock_wheels_ = stock_vec;
             }
@@ -1027,6 +1222,9 @@ void StanceEngine::on_tick(double dt_seconds) {
     } else if (do_apply) {
         call_native_allow_clearance(veh_lo, veh_hi);
         apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, do_visuals);
+        if (tuning_copy.front.wheel_size_scale > 1.05f || tuning_copy.rear.wheel_size_scale > 1.05f) {
+            call_native_activate_physics(veh_lo, veh_hi);
+        }
 
         // Cache per-wheel suspension targets for lightweight 60 Hz air-suspension hold
         const bool custom_susp =
@@ -1054,8 +1252,10 @@ void StanceEngine::on_tick(double dt_seconds) {
     if (do_fix) {
         call_native_fix_tyres(veh_lo, veh_hi, wheel_count);
     }
-    if (do_settle) {
-        call_native_settle(veh_lo, veh_hi);
+    if (do_settle || do_fix) {
+        float growth = compute_max_tyre_growth(stock_copy.wheels, tuning_copy);
+        float lift_z = clampf(0.18f + growth, 0.18f, 0.85f);
+        call_native_lift_and_settle(veh_lo, veh_hi, lift_z);
     }
 }
 
@@ -1408,7 +1608,7 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.3.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.3.2 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
         out << "# Menu open/close keyboard hotkey (rebindable live inside SETTINGS tab; e.g. Ctrl+[, F7, Ctrl+F7)\n";

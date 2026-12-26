@@ -90,6 +90,7 @@ public:
     void set_lock_sidewall(bool enabled);
     void set_lock_controls(bool enabled);
     bool lock_controls() const noexcept { return lock_controls_atomic_.load(std::memory_order_relaxed); }
+    bool is_other_vise_menu_open() const;
     void set_game_controls_locked(bool locked);
     void show_toast(const std::string& msg, double duration_s = 2.6);
 
@@ -112,6 +113,8 @@ private:
     bool call_native_h_to_b(uint64_t hash, uint64_t lo, uint64_t hi, bool& out_val);
     bool call_native_h_to_u32(uint64_t hash, uint64_t lo, uint64_t hi, uint32_t& out_val);
     void call_native_settle(uint64_t lo, uint64_t hi);
+    void call_native_activate_physics(uint64_t lo, uint64_t hi);
+    void call_native_lift_and_settle(uint64_t lo, uint64_t hi, float lift_z);
     void call_native_fix_tyres(uint64_t lo, uint64_t hi, int wheel_count);
     void call_native_allow_clearance(uint64_t lo, uint64_t hi);
     void call_native_disable_control(int32_t control_group, uint32_t action_hash, bool disable_related);
@@ -143,11 +146,14 @@ private:
     uint64_t h_does_entity_exist_  = 0;
     uint64_t h_is_entity_vehicle_  = 0;
     uint64_t h_get_entity_model_   = 0;
-    uint64_t h_set_on_ground_      = 0;
-    uint64_t h_set_can_clearance_  = 0;
-    uint64_t h_set_tyre_fixed_     = 0;
-    uint64_t h_disable_control_    = 0;
-    bool     natives_resolved_     = false;
+    uint64_t h_set_on_ground_              = 0;
+    uint64_t h_set_can_clearance_          = 0;
+    uint64_t h_set_tyre_fixed_             = 0;
+    uint64_t h_disable_control_            = 0;
+    uint64_t h_get_entity_coords_          = 0;
+    uint64_t h_set_entity_coords_no_offset_= 0;
+    uint64_t h_activate_physics_           = 0;
+    bool     natives_resolved_             = false;
 
     // Dynamically resolved VISE / XInput / ViceHook control-lock functions (zero extra DLL imports)
     bool     input_lock_resolved_       = false;
@@ -213,6 +219,7 @@ private:
     uint32_t                         cur_model_hash_   = 0;
     std::string                      cur_plate_;
     double                           last_veh_scan_s_  = 0.0;
+    double                           post_exit_watch_s_= 0.0;
     double                           plate_refresh_s_  = 0.0;
     VehicleTuning                    cur_tuning_{};
     std::vector<gta6::RawWheelState> live_wheels_;

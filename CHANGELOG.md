@@ -4,6 +4,16 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.3.2] - 2026-12-26
+
+### Fixed
+- **VI Persistence 60 Cars & Mod-Sync Fitment Persistence:**
+  - Expanded the 0.50 s drift watchdog to check **all** wheel & fitment fields (`tyre_radius`, `rim_radius`, `vis_width`, `track_offset`, `hub_offset`, `camber_rad`, `susp_height`, and `hydraulic_raise`) on every wheel, so persistence mods that re-sync LSC mods right after spawn no longer wipe camber, poke, or wheel width.
+  - Added an 8-second post-exit parked-vehicle watcher (polling every 0.50 s) that restores fitment if a persistence mod resets your vehicle upon exiting, and re-applies full tuning when re-entering any tuned vehicle.
+- **DualSense / PlayStation SDL3 Controller Support Alongside XInput:** Removed the `if (!any_xi)` gate in the gamepad polling thread so DualSense / DualShock / Switch controllers over SDL3 are polled cleanly even when a virtual XInput device or VODKA/Steam XInput slot 0 is active.
+- **Enlarged Monster Truck Tire Ground Clipping:** Upgraded `Settle Vehicle On Ground` and `Fix Burst Tyres & Refresh` to gently lift the vehicle slightly (`+0.18 m` plus tyre radius growth) and call `PHYSICS::ACTIVATE_PHYSICS` before `SET_VEHICLE_ON_GROUND_PROPERLY` so oversized front/rear tires settle cleanly from above the road without sinking into the pavement.
+- **Other VISE Overlay / Homestead Guard:** VIStancer now checks `host->is_menu_open` before opening so it won't pop open on top of another active VISE overlay menu.
+
 ## [1.3.1] - 2026-12-25
 
 ### Fixed
