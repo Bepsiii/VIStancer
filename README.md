@@ -1,4 +1,4 @@
-# VIStancer v1.4.0
+# VIStancer v1.4.1
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -23,7 +23,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Download **`VIStancer-v1.4.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
+1. Download **`VIStancer-v1.4.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -37,7 +37,7 @@
 > ```
 
 ### Option B — VISE `1.0+` Manager (Drag & Drop)
-1. Download **`VIStancer-v1.4.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest).
+1. Download **`VIStancer-v1.4.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest).
 2. Drag and drop the ZIP straight into **VISE Manager** — the included `vise.mod.json` (`vise.mod.v1`) installs VIStancer cleanly as a single toggleable package.
 
 ### Option C — Manual Installation
@@ -53,7 +53,7 @@
 ## Features
 
 ### Basic & Advanced UI Modes (`F` Key / `Y` / `Triangle` / `SETTINGS`)
-- **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Clean, zero-scroll 12-row single-page stance tuner with Quick Presets, synced Ride Height, Air Ride/Slam, Wheel Size, **Rim Size**, Wheel Width, Track Width, Camber, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
+- **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Clean single-page stance tuner with Quick Presets, synced Ride Height, Air Ride/Slam, Wheel Size, **Rim Size**, Wheel Width, Track Width, Camber, **Brake Customisation (Disc & Caliper Size)**, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
 - **Advanced Mode (`SUSP` | `WHEELS` | `STANCE` | `PRESETS` | `INFO` | `SETTINGS`):** Full independent Front & Rear axle suspension, rim/tyre ratios, hub offsets, spring stiffness, shock damping, Custom Slots 1–5, and live per-wheel telemetry.
 - **Full Last-Settings Persistence:** Press **`F`** (keyboard), **`Y` / `Triangle`** (controller), or toggle **`UI Mode`** in Quick Tune / Settings anytime — VIStancer automatically remembers your last UI mode (`Basic` or `Advanced`), menu position (`Top-Left` or `Top-Right`), last active tab, accent colour, hotkeys, and controller bind across game restarts.
 
@@ -66,11 +66,12 @@
 - **Settle Vehicle On Ground** — snaps suspension cleanly onto the road surface after big height changes.
 
 ### 2. Wheels Tab (Independent Front & Rear Axles)
-- **Wheel Size** (`45%` to `250%` of stock) — scales both visual wheel mesh and physics collider radius.
-- **Rim Size / Sidewall Profile** (`45%` to `250%` of stock) — raise for low-profile rubber, lower for meaty drag/off-road sidewalls; automatically clamped safely below outer tyre radius.
+- **Wheel Size** (`45%` to `250%` of stock) — scales both visual wheel mesh and dynamic rolling `phBoundDisc` physics collider radius (zero ground clipping on oversized off-road tires).
+- **Rim Size / Sidewall Profile** (`45%` to `250%` of stock) — raise for low-profile rubber, lower for meaty drag/off-road sidewalls; preserves aftermarket 22" rims automatically when untouched.
 - **Lock Rim-to-Tyre Ratio** — optionally scales rim diameter proportionally when resizing outer wheel size.
 - **Wheel Width** (`40%` to `250%` of stock) — scales both visual and physics tyre/rim width (supports staggered drag/muscle setups).
-- **Fix Burst Tyres & Refresh** / **Reset Wheel Sizes to Stock**.
+- **Brake Customisation Toggle (`ON` / `OFF`) + Separate Disc & Caliper Scaling** — independently scale Front/Rear **Brake Disc Size** (`50%` to `220%`) and **Brake Caliper Size** (`50%` to `220%`), persisted in presets and cleanly restored to stock when toggled off.
+- **Fix Burst Tyres & Refresh** / **Reset Wheel & Brake Sizes**.
 
 ### 3. Stance Tab (Independent Front & Rear Axles)
 - **Track Width / Poke** (`-0.40 m` to `+0.40 m`) — push wheels outward or tuck inward (auto-mirrored left/right).

@@ -48,6 +48,8 @@ static void write_axle_ini(std::ostringstream& out, const char* prefix, const Ax
     out << prefix << "track_width_m="     << a.track_width_m     << "\n";
     out << prefix << "hub_offset_m="      << a.hub_offset_m      << "\n";
     out << prefix << "camber_deg="        << a.camber_deg        << "\n";
+    out << prefix << "brake_disc_scale="    << a.brake_disc_scale    << "\n";
+    out << prefix << "brake_caliper_scale=" << a.brake_caliper_scale << "\n";
 }
 
 static bool parse_axle_kv(const std::string& key, float val, const char* prefix, AxleTuning& a) {
@@ -65,6 +67,8 @@ static bool parse_axle_kv(const std::string& key, float val, const char* prefix,
     else if (sub == "track_width_m")     a.track_width_m     = clampf(val, -0.45f, 0.45f);
     else if (sub == "hub_offset_m")      a.hub_offset_m      = clampf(val, -0.35f, 0.35f);
     else if (sub == "camber_deg")        a.camber_deg        = clampf(val, -45.0f, 45.0f);
+    else if (sub == "brake_disc_scale")    a.brake_disc_scale    = clampf(val, 0.50f, 2.20f);
+    else if (sub == "brake_caliper_scale") a.brake_caliper_scale = clampf(val, 0.50f, 2.20f);
     else return false;
     return true;
 }
@@ -95,7 +99,38 @@ static bool is_axle_stock(const AxleTuning& a) noexcept {
 }
 
 static bool is_tuning_stock(const VehicleTuning& t) noexcept {
+    if (t.custom_brakes) {
+        if (std::fabs(t.front.brake_disc_scale - 1.0f)    >= 0.005f ||
+            std::fabs(t.front.brake_caliper_scale - 1.0f) >= 0.005f ||
+            std::fabs(t.rear.brake_disc_scale - 1.0f)     >= 0.005f ||
+            std::fabs(t.rear.brake_caliper_scale - 1.0f)  >= 0.005f) {
+            return false;
+        }
+    }
     return is_axle_stock(t.front) && is_axle_stock(t.rear);
+}
+
+static bool axle_has_custom_dims(const AxleTuning& a) noexcept {
+    return std::fabs(a.wheel_size_scale  - 1.0f) >= 0.005f ||
+           std::fabs(a.rim_size_scale    - 1.0f) >= 0.005f ||
+           std::fabs(a.wheel_width_scale - 1.0f) >= 0.005f;
+}
+
+static bool tuning_has_custom_dims(const VehicleTuning& t) noexcept {
+    return axle_has_custom_dims(t.front) || (!t.sync_axles && axle_has_custom_dims(t.rear));
+}
+
+// Compute the effective equipped rim radius, accounting for GTA VI's aftermarket mod-wheel
+// visual scale override (0x140EEB840) stored in DrawHandler+0x200[i].
+static float effective_base_rim_radius(const gta6::RawWheelState& sw) noexcept {
+    float base_rim_r = sw.rim_radius > 0.04f ? sw.rim_radius : sw.stock_rim_radius;
+    if (sw.mesh_rim_radius > 0.04f && sw.vis_rim_scale > 0.05f && sw.vis_rim_scale < 5.0f) {
+        float raw_scale = base_rim_r / sw.mesh_rim_radius;
+        if (sw.vis_rim_scale > raw_scale * 1.03f) {
+            base_rim_r = sw.vis_rim_scale * sw.mesh_rim_radius;
+        }
+    }
+    return base_rim_r;
 }
 
 static uint32_t f32_to_u32(float v) noexcept {
@@ -125,10 +160,11 @@ static bool wheels_drifted_from_tuning(
         const auto& lw = live_wheels[i];
         const AxleTuning& ax = (lw.is_rear && !tuning.sync_axles) ? tuning.rear : tuning.front;
 
-        float base_tyre_r = sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius;
-        float base_rim_r  = sw.stock_rim_radius  > 0.04f ? sw.stock_rim_radius  : sw.rim_radius;
-        float base_tyre_w = sw.stock_tyre_width  > 0.05f ? sw.stock_tyre_width  : sw.tyre_width;
-        float base_vis_w  = sw.stock_vis_width   > 0.05f ? sw.stock_vis_width   : base_tyre_w;
+        float base_tyre_r = sw.tyre_radius > 0.05f ? sw.tyre_radius : sw.stock_tyre_radius;
+        float base_rim_r  = effective_base_rim_radius(sw);
+        if (base_tyre_r < base_rim_r * 1.04f) base_tyre_r = base_rim_r * 1.04f;
+        float base_tyre_w = sw.tyre_width  > 0.05f ? sw.tyre_width  : sw.stock_tyre_width;
+        float base_vis_w  = sw.vis_width   > 0.05f ? sw.vis_width   : base_tyre_w;
 
         float expect_r   = base_tyre_r * ax.wheel_size_scale;
         float expect_rim = std::min(base_rim_r * ax.rim_size_scale, expect_r * 0.96f);
@@ -139,10 +175,14 @@ static bool wheels_drifted_from_tuning(
         float expect_h   = sw.susp_height  + ax.ride_height_m;
         float expect_hyd = sw.hydraulic_raise + ax.air_ride_m;
 
+        const bool custom_size  = std::fabs(ax.wheel_size_scale  - 1.0f) >= 0.005f;
+        const bool custom_rim   = std::fabs(ax.rim_size_scale    - 1.0f) >= 0.005f;
+        const bool custom_width = std::fabs(ax.wheel_width_scale - 1.0f) >= 0.005f;
+
         bool vis_drift =
-            std::fabs(lw.tyre_radius  - expect_r)   > 0.008f ||
-            std::fabs(lw.rim_radius   - expect_rim) > 0.008f ||
-            std::fabs(lw.vis_width    - expect_w)   > 0.008f ||
+            (custom_size  && std::fabs(lw.tyre_radius  - expect_r)   > 0.008f) ||
+            (custom_rim   && std::fabs(lw.rim_radius   - expect_rim) > 0.008f) ||
+            (custom_width && std::fabs(lw.vis_width    - expect_w)   > 0.008f) ||
             std::fabs(lw.track_offset - expect_trk) > 0.004f ||
             std::fabs(lw.hub_offset   - expect_hub) > 0.004f ||
             std::fabs(lw.camber_rad   - expect_cmb) > 0.006f;
@@ -168,7 +208,7 @@ static float compute_max_tyre_growth(
     float max_growth = 0.0f;
     for (const auto& sw : stock_vec) {
         const AxleTuning& ax = (sw.is_rear && !tuning.sync_axles) ? tuning.rear : tuning.front;
-        float base_r = sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius;
+        float base_r = sw.tyre_radius > 0.05f ? sw.tyre_radius : sw.stock_tyre_radius;
         float growth = base_r * (ax.wheel_size_scale - 1.0f);
         if (growth > max_growth) max_growth = growth;
     }
@@ -301,7 +341,7 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
                 game_.image_size = img.image_size;
                 game_.verified   = true;
                 std::lock_guard<std::mutex> lk(mtx_);
-                status_message_ = "GTA VI 1.0.2.1 verified (12/12 RVAs)";
+                status_message_ = "GTA VI 1.0.2.1 verified (18/18 RVAs)";
                 char buf[256];
                 std::snprintf(buf, sizeof(buf),
                     "Verified GTA VI 1.0.2.1 at base=0x%llX size=%llu (ts=0x%08X)",
@@ -499,14 +539,21 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
     gta6::RawWheelState raw_wheels[16]{};
     int wheel_count = gta6::seh_read_wheels(game_, wheel_mgr, raw_wheels, 16);
     if (wheel_count <= 0) return;
+    gta6::seh_read_draw_handler_scales(game_, veh_ptr, wheel_mgr, raw_wheels, wheel_count);
+
+    gta6::RawBrakeBaseline brake_base{};
+    gta6::seh_read_brake_baseline(game_, veh_ptr, brake_base);
 
     VehicleStockSnapshot stock_copy{};
     {
         std::lock_guard<std::mutex> lk(mtx_);
         VehicleStockSnapshot snap{};
-        snap.vehicle_ptr = veh_ptr;
-        snap.model_hash  = model_hash;
-        snap.plate       = plate;
+        snap.vehicle_ptr     = veh_ptr;
+        snap.model_hash      = model_hash;
+        snap.plate           = plate;
+        snap.dims_modified   = tuning_has_custom_dims(matched_tuning);
+        snap.brakes_modified = matched_tuning.custom_brakes;
+        snap.brake_baseline  = brake_base;
         snap.wheels.assign(raw_wheels, raw_wheels + wheel_count);
         stock_by_veh_[veh_ptr]  = snap;
         tuning_by_veh_[veh_ptr] = matched_tuning;
@@ -517,8 +564,18 @@ void StanceEngine::maybe_auto_apply_last_vehicle(uint64_t ped_lo, uint64_t ped_h
     last_foot_veh_hi_  = veh_hi;
     last_foot_veh_ptr_ = veh_ptr;
 
-    call_native_allow_clearance(veh_lo, veh_hi);
-    apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, matched_tuning, true);
+    if (!is_tuning_stock(matched_tuning)) {
+        call_native_allow_clearance(veh_lo, veh_hi);
+        apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, matched_tuning, true);
+        if (matched_tuning.custom_brakes) {
+            const float fd = matched_tuning.front.brake_disc_scale;
+            const float rd = matched_tuning.sync_axles ? fd : matched_tuning.rear.brake_disc_scale;
+            const float fc = matched_tuning.front.brake_caliper_scale;
+            const float rc = matched_tuning.sync_axles ? fc : matched_tuning.rear.brake_caliper_scale;
+            gta6::seh_apply_brake_scales(game_, veh_ptr, wheel_mgr, stock_copy.brake_baseline, true,
+                fd, rd, fc, rc, stock_copy.wheels.data(), static_cast<int>(stock_copy.wheels.size()));
+        }
+    }
 }
 
 bool StanceEngine::call_native_h_to_b(uint64_t hash, uint64_t lo, uint64_t hi, bool& out_val) {
@@ -569,39 +626,45 @@ void StanceEngine::call_native_activate_physics(uint64_t lo, uint64_t hi) {
     host_->invoke_native(host_->ctx, h_activate_physics_, &ctx);
 }
 
+void StanceEngine::call_native_nudge_z(uint64_t lo, uint64_t hi, float delta_z) {
+    if (!host_ || !host_->invoke_native || delta_z <= 0.005f ||
+        h_get_entity_coords_ == 0 || h_set_entity_coords_no_offset_ == 0) {
+        return;
+    }
+    vise_native_ctx_v1 gctx{};
+    gctx.size = sizeof(gctx);
+    gctx.arg_count = 3; // ENTITY::GET_ENTITY_COORDS (h, b -> v3)
+    gctx.args[0] = lo;
+    gctx.args[1] = hi;
+    gctx.args[2] = 1;
+    if (host_->invoke_native(host_->ctx, h_get_entity_coords_, &gctx) == VISE_OK && gctx.return_count >= 2) {
+        float x = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] & 0xFFFFFFFFull));
+        float y = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] >> 32u));
+        float z = u32_to_f32(static_cast<uint32_t>(gctx.returns[1] & 0xFFFFFFFFull));
+        if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+            vise_native_ctx_v1 sctx{};
+            sctx.size = sizeof(sctx);
+            sctx.arg_count = 8; // ENTITY::SET_ENTITY_COORDS_NO_OFFSET (h, v3, b, b, b, f32 -> void)
+            sctx.args[0] = lo;
+            sctx.args[1] = hi;
+            sctx.args[2] = static_cast<uint64_t>(f32_to_u32(x)) | (static_cast<uint64_t>(f32_to_u32(y)) << 32u);
+            sctx.args[3] = static_cast<uint64_t>(f32_to_u32(z + delta_z));
+            sctx.args[4] = 0;
+            sctx.args[5] = 0;
+            sctx.args[6] = 0;
+            sctx.args[7] = 0;
+            host_->invoke_native(host_->ctx, h_set_entity_coords_no_offset_, &sctx);
+        }
+    }
+}
+
 void StanceEngine::call_native_lift_and_settle(uint64_t lo, uint64_t hi, float lift_z) {
     if (!host_ || !host_->invoke_native) return;
 
     // Gently lift the vehicle slightly above the road before settling so oversized wheels
-    // (e.g. enlarged monster truck front tires) drop cleanly onto the pavement from above.
-    if (lift_z > 0.01f && h_get_entity_coords_ != 0 && h_set_entity_coords_no_offset_ != 0) {
-        vise_native_ctx_v1 gctx{};
-        gctx.size = sizeof(gctx);
-        gctx.arg_count = 3; // ENTITY::GET_ENTITY_COORDS (h, b -> v3)
-        gctx.args[0] = lo;
-        gctx.args[1] = hi;
-        gctx.args[2] = 1;
-        if (host_->invoke_native(host_->ctx, h_get_entity_coords_, &gctx) == VISE_OK && gctx.return_count >= 2) {
-            float x = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] & 0xFFFFFFFFull));
-            float y = u32_to_f32(static_cast<uint32_t>(gctx.returns[0] >> 32u));
-            float z = u32_to_f32(static_cast<uint32_t>(gctx.returns[1] & 0xFFFFFFFFull));
-            if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
-                vise_native_ctx_v1 sctx{};
-                sctx.size = sizeof(sctx);
-                // GTA VI 1.0.2.1 exact ABI: ENTITY::SET_ENTITY_COORDS_NO_OFFSET (h, v3, b, b, b, f32 -> void)
-                // VISE Vec3 packs into 2 uint64_t cells (x|y<<32, z), so total arg_count = 8.
-                sctx.arg_count = 8;
-                sctx.args[0] = lo;
-                sctx.args[1] = hi;
-                sctx.args[2] = static_cast<uint64_t>(f32_to_u32(x)) | (static_cast<uint64_t>(f32_to_u32(y)) << 32u);
-                sctx.args[3] = static_cast<uint64_t>(f32_to_u32(z + lift_z));
-                sctx.args[4] = 0;
-                sctx.args[5] = 0;
-                sctx.args[6] = 0;
-                sctx.args[7] = 0;
-                host_->invoke_native(host_->ctx, h_set_entity_coords_no_offset_, &sctx);
-            }
-        }
+    // drop cleanly onto the pavement from above.
+    if (lift_z > 0.01f) {
+        call_native_nudge_z(lo, hi, lift_z);
     }
 
     call_native_activate_physics(lo, hi);
@@ -871,32 +934,38 @@ void StanceEngine::set_game_controls_locked(bool locked) {
     }
 }
 
-void StanceEngine::apply_tuning_live(
+bool StanceEngine::apply_tuning_live(
     void* veh_ptr,
     void* wheel_mgr,
     const VehicleStockSnapshot& stock,
     const VehicleTuning& t,
     bool refresh_visuals)
 {
-    if (!game_.verified || !veh_ptr || !wheel_mgr) return;
+    if (!game_.verified || !veh_ptr || !wheel_mgr) return false;
 
     gta6::RawWheelState cur_wheels[16]{};
     int cur_count = gta6::seh_read_wheels(game_, wheel_mgr, cur_wheels, 16);
-    if (cur_count <= 0) return;
+    if (cur_count <= 0) return false;
+
+    const bool has_custom_dims = tuning_has_custom_dims(t);
+    const bool need_dim_write  = has_custom_dims || stock.dims_modified;
 
     for (int i = 0; i < cur_count; ++i) {
         const gta6::RawWheelState& cw = cur_wheels[i];
         const gta6::RawWheelState& sw = (i < static_cast<int>(stock.wheels.size())) ? stock.wheels[i] : cw;
         const AxleTuning& ax = (cw.is_rear && !t.sync_axles) ? t.rear : t.front;
 
-        float base_tyre_r = sw.stock_tyre_radius > 0.05f ? sw.stock_tyre_radius : sw.tyre_radius;
-        float base_rim_r  = sw.stock_rim_radius  > 0.04f ? sw.stock_rim_radius  : sw.rim_radius;
-        float base_tyre_w = sw.stock_tyre_width  > 0.05f ? sw.stock_tyre_width  : sw.tyre_width;
-        float base_vis_w  = sw.stock_vis_width   > 0.05f ? sw.stock_vis_width   : base_tyre_w;
+        // Scale relative to the car's actual equipped wheel baseline (preserves custom/22" aftermarket rims!)
+        float base_tyre_r = sw.tyre_radius > 0.05f ? sw.tyre_radius : sw.stock_tyre_radius;
+        float base_rim_r  = effective_base_rim_radius(sw);
+        if (base_tyre_r < base_rim_r * 1.04f) base_tyre_r = base_rim_r * 1.04f;
+        float base_tyre_w = sw.tyre_width  > 0.05f ? sw.tyre_width  : sw.stock_tyre_width;
+        float base_vis_w  = sw.vis_width   > 0.05f ? sw.vis_width   : base_tyre_w;
 
         gta6::RawWheelApply apply{};
-        apply.tyre_radius     = base_tyre_r * ax.wheel_size_scale;
-        apply.rim_radius      = base_rim_r  * ax.rim_size_scale;
+        apply.apply_wheel_dims = need_dim_write;
+        apply.tyre_radius      = base_tyre_r * ax.wheel_size_scale;
+        apply.rim_radius       = base_rim_r  * ax.rim_size_scale;
         if (apply.rim_radius > apply.tyre_radius * 0.96f) {
             apply.rim_radius = apply.tyre_radius * 0.96f;
         }
@@ -915,7 +984,8 @@ void StanceEngine::apply_tuning_live(
         gta6::seh_apply_wheel(game_, cw.wheel_ptr, apply);
     }
 
-    gta6::seh_refresh_vehicle(game_, veh_ptr, wheel_mgr, refresh_visuals);
+    gta6::seh_refresh_vehicle(game_, veh_ptr, wheel_mgr, refresh_visuals, need_dim_write);
+    return has_custom_dims;
 }
 
 void StanceEngine::on_tick(double dt_seconds) {
@@ -942,7 +1012,7 @@ void StanceEngine::on_tick(double dt_seconds) {
                 game_.image_size = img.image_size;
                 game_.verified   = true;
                 std::lock_guard<std::mutex> lk(mtx_);
-                status_message_ = "GTA VI 1.0.2.1 verified (12/12 RVAs)";
+                status_message_ = "GTA VI 1.0.2.1 verified (18/18 RVAs)";
             }
         }
     }
@@ -973,6 +1043,8 @@ void StanceEngine::on_tick(double dt_seconds) {
     if (!valid_veh) {
         has_susp_targets_ = false;
         susp_target_count_ = 0;
+        has_brake_targets_ = false;
+        brake_enforce_frames_ = 0;
         if (in_vehicle_atomic_.load(std::memory_order_relaxed)) {
             in_vehicle_atomic_.store(false, std::memory_order_relaxed);
             last_foot_veh_lo_  = 0;
@@ -1034,8 +1106,18 @@ void StanceEngine::on_tick(double dt_seconds) {
     if (!same_veh) {
         has_susp_targets_ = false;
         susp_target_count_ = 0;
-    } else if (has_susp_targets_) {
-        gta6::seh_enforce_suspension(game_, wheel_mgr, target_susp_height_, target_hydro_raise_, susp_target_count_);
+        has_brake_targets_ = false;
+        brake_enforce_frames_ = 0;
+    } else {
+        if (has_susp_targets_) {
+            gta6::seh_enforce_suspension(game_, wheel_mgr, target_susp_height_, target_hydro_raise_, susp_target_count_);
+        }
+        if (has_brake_targets_ && brake_enforce_frames_ > 0) {
+            --brake_enforce_frames_;
+            gta6::seh_apply_brake_scales(game_, veh_ptr, wheel_mgr, active_brake_base_, true,
+                target_f_disc_scale_, target_r_disc_scale_, target_f_caliper_scale_, target_r_caliper_scale_,
+                active_brake_stock_, active_brake_stock_n_);
+        }
     }
 
     bool menu_open = menu_open_hint_.load(std::memory_order_relaxed);
@@ -1074,6 +1156,7 @@ void StanceEngine::on_tick(double dt_seconds) {
         live_wheels_.clear();
         return;
     }
+    gta6::seh_read_draw_handler_scales(game_, veh_ptr, wheel_mgr, raw_wheels, wheel_count);
 
     // 3. Synchronize vehicle entry, stock snapshot, and pending actions
     bool do_apply = false;
@@ -1109,9 +1192,12 @@ void StanceEngine::on_tick(double dt_seconds) {
                 tuning_by_veh_.clear();
             }
             VehicleStockSnapshot snap{};
-            snap.vehicle_ptr = veh_ptr;
-            snap.model_hash  = model_hash;
-            snap.plate       = plate;
+            snap.vehicle_ptr     = veh_ptr;
+            snap.model_hash      = model_hash;
+            snap.plate           = plate;
+            snap.dims_modified   = false;
+            snap.brakes_modified = false;
+            gta6::seh_read_brake_baseline(game_, veh_ptr, snap.brake_baseline);
             snap.wheels.assign(raw_wheels, raw_wheels + wheel_count);
             stock_by_veh_[veh_ptr] = snap;
 
@@ -1121,19 +1207,23 @@ void StanceEngine::on_tick(double dt_seconds) {
             if (auto_apply_cars_ && it_cp != car_presets_.end()) {
                 tuning_by_veh_[veh_ptr] = it_cp->second;
                 cur_tuning_ = it_cp->second;
-                dirty_apply_ = true;
-                dirty_visuals_ = true;
-                toast_text_ = "Loaded saved stance for car [" + plate + "]";
-                toast_timer_s_ = 2.4;
-                has_active_toast_.store(true, std::memory_order_relaxed);
+                if (!is_tuning_stock(cur_tuning_)) {
+                    dirty_apply_ = true;
+                    dirty_visuals_ = true;
+                    toast_text_ = "Loaded saved stance for car [" + plate + "]";
+                    toast_timer_s_ = 2.4;
+                    has_active_toast_.store(true, std::memory_order_relaxed);
+                }
             } else if (auto_apply_models_ && it_mp != model_presets_.end()) {
                 tuning_by_veh_[veh_ptr] = it_mp->second;
                 cur_tuning_ = it_mp->second;
-                dirty_apply_ = true;
-                dirty_visuals_ = true;
-                toast_text_ = "Auto-applied saved model stance";
-                toast_timer_s_ = 2.4;
-                has_active_toast_.store(true, std::memory_order_relaxed);
+                if (!is_tuning_stock(cur_tuning_)) {
+                    dirty_apply_ = true;
+                    dirty_visuals_ = true;
+                    toast_text_ = "Auto-applied saved model stance";
+                    toast_timer_s_ = 2.4;
+                    has_active_toast_.store(true, std::memory_order_relaxed);
+                }
             } else {
                 tuning_by_veh_[veh_ptr] = VehicleTuning{};
                 cur_tuning_ = VehicleTuning{};
@@ -1172,6 +1262,25 @@ void StanceEngine::on_tick(double dt_seconds) {
                 for (int i = 0; i < check_n; ++i) {
                     auto& sw = stock_vec[i];
                     const auto& lw = live_wheels_[i];
+                    const AxleTuning& ax = (lw.is_rear && !cur_tuning_.sync_axles) ? cur_tuning_.rear : cur_tuning_.front;
+
+                    // If user left wheel/rim/width scale at 100%, adopt any external mod-shop or
+                    // aftermarket rim change (e.g. equipping 22" rims) as the new baseline instead of shrinking it!
+                    if (std::fabs(ax.wheel_size_scale - 1.0f) < 0.005f &&
+                        std::fabs(lw.tyre_radius - sw.tyre_radius) > 0.006f && lw.tyre_radius > 0.05f) {
+                        sw.tyre_radius = lw.tyre_radius;
+                    }
+                    if (std::fabs(ax.rim_size_scale - 1.0f) < 0.005f &&
+                        std::fabs(lw.rim_radius - sw.rim_radius) > 0.006f && lw.rim_radius > 0.04f) {
+                        sw.rim_radius = lw.rim_radius;
+                    }
+                    if (std::fabs(ax.wheel_width_scale - 1.0f) < 0.005f &&
+                        (std::fabs(lw.tyre_width - sw.tyre_width) > 0.006f ||
+                         std::fabs(lw.vis_width  - sw.vis_width)  > 0.006f) && lw.tyre_width > 0.05f) {
+                        sw.tyre_width = lw.tyre_width;
+                        sw.vis_width  = lw.vis_width;
+                    }
+
                     if (std::fabs(lw.stock_tyre_radius - sw.stock_tyre_radius) > 0.005f ||
                         std::fabs(lw.stock_rim_radius  - sw.stock_rim_radius)  > 0.005f ||
                         std::fabs(lw.stock_tyre_width  - sw.stock_tyre_width)  > 0.005f) {
@@ -1179,6 +1288,10 @@ void StanceEngine::on_tick(double dt_seconds) {
                         sw.stock_rim_radius  = lw.stock_rim_radius;
                         sw.stock_tyre_width  = lw.stock_tyre_width;
                         sw.stock_vis_width   = lw.stock_vis_width;
+                        sw.tyre_radius       = lw.tyre_radius;
+                        sw.rim_radius        = lw.rim_radius;
+                        sw.tyre_width        = lw.tyre_width;
+                        sw.vis_width         = lw.vis_width;
                         dirty_apply_   = true;
                         dirty_visuals_ = true;
                     }
@@ -1188,6 +1301,9 @@ void StanceEngine::on_tick(double dt_seconds) {
                                                static_cast<int>(live_wheels_.size()), cur_tuning_, vis_drift)) {
                     dirty_apply_ = true;
                     if (vis_drift) dirty_visuals_ = true;
+                }
+                if (cur_tuning_.custom_brakes && has_brake_targets_ && brake_enforce_frames_ == 0) {
+                    brake_enforce_frames_ = 1;
                 }
                 cur_stock_wheels_ = stock_vec;
             }
@@ -1215,17 +1331,91 @@ void StanceEngine::on_tick(double dt_seconds) {
     if (do_reset) {
         has_susp_targets_ = false;
         susp_target_count_ = 0;
+        has_brake_targets_ = false;
+        brake_enforce_frames_ = 0;
+        const bool reset_dims   = stock_copy.dims_modified;
+        const bool reset_brakes = stock_copy.brakes_modified;
         for (int i = 0; i < wheel_count && i < static_cast<int>(stock_copy.wheels.size()); ++i) {
-            gta6::seh_reset_wheel_stock(game_, raw_wheels[i].wheel_ptr, stock_copy.wheels[i]);
+            gta6::seh_reset_wheel_stock(game_, raw_wheels[i].wheel_ptr, stock_copy.wheels[i], reset_dims);
         }
-        gta6::seh_refresh_vehicle(game_, veh_ptr, wheel_mgr, true);
+        gta6::seh_refresh_vehicle(game_, veh_ptr, wheel_mgr, true, reset_dims);
+        if (reset_brakes) {
+            gta6::seh_apply_brake_scales(game_, veh_ptr, wheel_mgr, stock_copy.brake_baseline, false,
+                1.0f, 1.0f, 1.0f, 1.0f, stock_copy.wheels.data(), static_cast<int>(stock_copy.wheels.size()));
+        }
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            auto it_s = stock_by_veh_.find(veh_ptr);
+            if (it_s != stock_by_veh_.end()) {
+                it_s->second.dims_modified   = false;
+                it_s->second.brakes_modified = false;
+            }
+        }
+        call_native_activate_physics(veh_lo, veh_hi);
         call_native_settle(veh_lo, veh_hi);
     } else if (do_apply) {
-        call_native_allow_clearance(veh_lo, veh_hi);
-        apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, do_visuals);
-        if (tuning_copy.front.wheel_size_scale > 1.05f || tuning_copy.rear.wheel_size_scale > 1.05f) {
-            call_native_activate_physics(veh_lo, veh_hi);
+        // If wheel radius is jumping upward significantly (e.g. applying Donk / Off-Road / Squat preset),
+        // gently nudge vehicle Z up by the exact radius growth so expanding phBoundDisc colliders kiss
+        // the pavement cleanly instead of penetrating the road and launching/bouncing the car!
+        float max_radius_jump = 0.0f;
+        for (int i = 0; i < wheel_count; ++i) {
+            const auto& cw = raw_wheels[i];
+            const auto& sw = (i < static_cast<int>(stock_copy.wheels.size())) ? stock_copy.wheels[i] : cw;
+            const AxleTuning& ax = (cw.is_rear && !tuning_copy.sync_axles) ? tuning_copy.rear : tuning_copy.front;
+            float base_tyre_r = sw.tyre_radius > 0.05f ? sw.tyre_radius : sw.stock_tyre_radius;
+            float target_r    = base_tyre_r * ax.wheel_size_scale;
+            float jump        = target_r - cw.tyre_radius;
+            if (jump > max_radius_jump) max_radius_jump = jump;
         }
+        if (max_radius_jump > 0.025f) {
+            call_native_nudge_z(veh_lo, veh_hi, clampf(max_radius_jump + 0.015f, 0.02f, 0.28f));
+        }
+
+        call_native_allow_clearance(veh_lo, veh_hi);
+        bool now_custom_dims = apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, do_visuals);
+
+        // Apply or restore independent brake disc & caliper scales
+        const bool want_brakes = tuning_copy.custom_brakes;
+        if (want_brakes || stock_copy.brakes_modified) {
+            // Re-read baseline lazily if attachments finished streaming in after initial entry
+            if (!stock_copy.brake_baseline.valid) {
+                gta6::seh_read_brake_baseline(game_, veh_ptr, stock_copy.brake_baseline);
+                std::lock_guard<std::mutex> lk(mtx_);
+                auto it_s = stock_by_veh_.find(veh_ptr);
+                if (it_s != stock_by_veh_.end()) it_s->second.brake_baseline = stock_copy.brake_baseline;
+            }
+            const float fd = tuning_copy.front.brake_disc_scale;
+            const float rd = tuning_copy.sync_axles ? fd : tuning_copy.rear.brake_disc_scale;
+            const float fc = tuning_copy.front.brake_caliper_scale;
+            const float rc = tuning_copy.sync_axles ? fc : tuning_copy.rear.brake_caliper_scale;
+            gta6::seh_apply_brake_scales(game_, veh_ptr, wheel_mgr, stock_copy.brake_baseline, want_brakes,
+                fd, rd, fc, rc, stock_copy.wheels.data(), static_cast<int>(stock_copy.wheels.size()));
+            if (want_brakes && stock_copy.brake_baseline.valid) {
+                has_brake_targets_      = true;
+                brake_enforce_frames_   = 10; // Hold across async DrawHandler_MarkDirty rebuild frames
+                target_f_disc_scale_    = fd;
+                target_r_disc_scale_    = rd;
+                target_f_caliper_scale_ = fc;
+                target_r_caliper_scale_ = rc;
+                active_brake_base_      = stock_copy.brake_baseline;
+                active_brake_stock_n_   = std::min(static_cast<int>(stock_copy.wheels.size()), 16);
+                for (int i = 0; i < active_brake_stock_n_; ++i) active_brake_stock_[i] = stock_copy.wheels[i];
+            } else {
+                has_brake_targets_    = false;
+                brake_enforce_frames_ = 0;
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            auto it_s = stock_by_veh_.find(veh_ptr);
+            if (it_s != stock_by_veh_.end()) {
+                it_s->second.dims_modified   = now_custom_dims;
+                it_s->second.brakes_modified = want_brakes;
+            }
+        }
+        // Wake sleeping rigid-body physics so Ride Height / suspension / wheel edits animate live immediately!
+        call_native_activate_physics(veh_lo, veh_hi);
 
         // Cache per-wheel suspension targets for lightweight 60 Hz air-suspension hold
         const bool custom_susp =
@@ -1683,7 +1873,7 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.4.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.4.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
         out << "# Menu mode: basic (Quick Tune) or advanced (all per-axle tabs)\n";
@@ -1772,6 +1962,8 @@ void StanceEngine::load_presets_ini() {
         std::string v = trim(line.substr(eq + 1));
         if (k == "sync_axles") {
             cur.sync_axles = (v == "1" || v == "true");
+        } else if (k == "custom_brakes") {
+            cur.custom_brakes = (v == "1" || v == "true");
         } else {
             float fv = std::strtof(v.c_str(), nullptr);
             if (!parse_axle_kv(k, fv, "front.", cur.front)) {
@@ -1794,6 +1986,7 @@ void StanceEngine::save_presets_ini(bool async) {
             if (!custom_slot_used_[i]) continue;
             out << "[slot:" << (i + 1) << "]\n";
             out << "sync_axles=" << (custom_slots_[i].sync_axles ? 1 : 0) << "\n";
+            out << "custom_brakes=" << (custom_slots_[i].custom_brakes ? 1 : 0) << "\n";
             write_axle_ini(out, "front.", custom_slots_[i].front);
             write_axle_ini(out, "rear.",  custom_slots_[i].rear);
             out << "\n";
@@ -1802,6 +1995,7 @@ void StanceEngine::save_presets_ini(bool async) {
         for (const auto& kv : car_presets_) {
             out << "[car:" << kv.first << "]\n";
             out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
+            out << "custom_brakes=" << (kv.second.custom_brakes ? 1 : 0) << "\n";
             write_axle_ini(out, "front.", kv.second.front);
             write_axle_ini(out, "rear.",  kv.second.rear);
             out << "\n";
@@ -1812,6 +2006,7 @@ void StanceEngine::save_presets_ini(bool async) {
             std::snprintf(hdr, sizeof(hdr), "[model:%08X]\n", kv.first);
             out << hdr;
             out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
+            out << "custom_brakes=" << (kv.second.custom_brakes ? 1 : 0) << "\n";
             write_axle_ini(out, "front.", kv.second.front);
             write_axle_ini(out, "rear.",  kv.second.rear);
             out << "\n";

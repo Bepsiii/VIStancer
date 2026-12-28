@@ -16,9 +16,12 @@
 namespace vstancer {
 
 struct VehicleStockSnapshot {
-    void*                             vehicle_ptr = nullptr;
-    uint32_t                          model_hash  = 0;
+    void*                             vehicle_ptr     = nullptr;
+    uint32_t                          model_hash      = 0;
     std::string                       plate;
+    bool                              dims_modified   = false;
+    bool                              brakes_modified = false;
+    gta6::RawBrakeBaseline            brake_baseline{};
     std::vector<gta6::RawWheelState>  wheels;
 };
 
@@ -125,6 +128,7 @@ private:
     bool call_native_h_to_u32(uint64_t hash, uint64_t lo, uint64_t hi, uint32_t& out_val);
     void call_native_settle(uint64_t lo, uint64_t hi);
     void call_native_activate_physics(uint64_t lo, uint64_t hi);
+    void call_native_nudge_z(uint64_t lo, uint64_t hi, float delta_z);
     void call_native_lift_and_settle(uint64_t lo, uint64_t hi, float lift_z);
     void call_native_fix_tyres(uint64_t lo, uint64_t hi, int wheel_count);
     void call_native_allow_clearance(uint64_t lo, uint64_t hi);
@@ -132,7 +136,7 @@ private:
     void block_game_controls_frame();
     void resolve_input_lock_exports();
 
-    void apply_tuning_live(void* veh_ptr, void* wheel_mgr, const VehicleStockSnapshot& stock, const VehicleTuning& t, bool refresh_visuals);
+    bool apply_tuning_live(void* veh_ptr, void* wheel_mgr, const VehicleStockSnapshot& stock, const VehicleTuning& t, bool refresh_visuals);
     void load_config_ini();
     void save_config_ini(bool async = true);
     void load_presets_ini();
@@ -201,6 +205,17 @@ private:
     int               susp_target_count_      = 0;
     float             target_susp_height_[16]{};
     float             target_hydro_raise_[16]{};
+
+    // Script-thread-only cached brake targets (re-applies after async DrawHandler wheel rebuilds)
+    bool              has_brake_targets_      = false;
+    int               brake_enforce_frames_   = 0;
+    float             target_f_disc_scale_    = 1.0f;
+    float             target_r_disc_scale_    = 1.0f;
+    float             target_f_caliper_scale_ = 1.0f;
+    float             target_r_caliper_scale_ = 1.0f;
+    gta6::RawBrakeBaseline active_brake_base_{};
+    int               active_brake_stock_n_   = 0;
+    gta6::RawWheelState active_brake_stock_[16]{};
 
     mutable std::mutex mtx_;
 

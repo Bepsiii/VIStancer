@@ -2,9 +2,9 @@
   "schema": "vise.mod.v1",
   "id": "vistancer",
   "name": "VIStancer",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "Bepsi",
-  "description": "Real-time vehicle suspension, ride height, wheel/rim size, track width, camber, and per-car stance presets for GTA VI.",
+  "description": "Real-time vehicle suspension, ride height, wheel/rim size, brake disc & caliper scaling, track width, camber, and per-car stance presets for GTA VI.",
   "plugins": [
     "plugins/VIStancer.asi"
   ],

@@ -337,13 +337,18 @@ struct AxleTuning {
     float wheel_width_scale= 1.0f;
 
     // Stance
-    float track_width_m    = 0.0f;
-    float hub_offset_m     = 0.0f;
-    float camber_deg       = 0.0f;
+    float track_width_m       = 0.0f;
+    float hub_offset_m        = 0.0f;
+    float camber_deg          = 0.0f;
+
+    // Brakes (applied when VehicleTuning::custom_brakes is enabled)
+    float brake_disc_scale    = 1.0f;
+    float brake_caliper_scale = 1.0f;
 };
 
 struct VehicleTuning {
-    bool       sync_axles = false;
+    bool       sync_axles    = false;
+    bool       custom_brakes = false;
     AxleTuning front{};
     AxleTuning rear{};
 };
@@ -355,73 +360,75 @@ struct NamedPreset {
 };
 
 inline const NamedPreset* builtin_presets(int* out_count) {
+    // Carefully calibrated against GTA VI's CSuspension_RecalcLimits (0x145211AC0) so every preset
+    // preserves safe compression/droop margins & critical spring damping (no floating or pogo-bouncing).
     static const NamedPreset kPresets[] = {
         {
             "Stock",
             "Restore exact factory suspension, stance & wheel dimensions",
-            VehicleTuning{ false, AxleTuning{}, AxleTuning{} }
+            VehicleTuning{ false, false, AxleTuning{}, AxleTuning{} }
         },
         {
             "Flush Street",
             "Clean street drop, flush fitment, subtle -2.5 deg camber",
             VehicleTuning{
-                false,
-                { -0.055f, 0.000f, 0.00f, 1.0f, 1.25f, 1.04f, 1.12f, 1.12f, 0.045f, 0.015f, -2.5f },
-                { -0.055f, 0.000f, 0.00f, 1.0f, 1.25f, 1.04f, 1.12f, 1.18f, 0.055f, 0.015f, -2.8f }
+                false, false,
+                { -0.040f,  0.000f, 0.00f,  0.40f, 1.15f, 1.03f, 1.08f, 1.10f, 0.035f, 0.010f, -2.2f, 1.0f, 1.0f },
+                { -0.040f,  0.000f, 0.00f,  0.40f, 1.15f, 1.03f, 1.08f, 1.15f, 0.045f, 0.010f, -2.5f, 1.0f, 1.0f }
             }
         },
         {
             "Slammed / Stance",
-            "Tucked fenders, deep air-ride slam, -8.5 deg camber, stiff coils",
+            "Tucked fenders, deep air-ride slam, -7.5 deg camber, firm coils",
             VehicleTuning{
-                false,
-                { -0.100f, -0.070f, -0.04f, 4.5f, 2.00f, 0.96f, 1.12f, 1.18f, 0.075f, 0.025f, -8.0f },
-                { -0.105f, -0.075f, -0.04f, 4.5f, 2.00f, 0.96f, 1.12f, 1.24f, 0.085f, 0.025f, -9.5f }
+                false, false,
+                { -0.065f, -0.025f, 0.00f,  1.00f, 1.45f, 0.98f, 1.08f, 1.12f, 0.055f, 0.015f, -6.5f, 1.0f, 1.0f },
+                { -0.065f, -0.025f, 0.00f,  1.00f, 1.45f, 0.98f, 1.08f, 1.18f, 0.065f, 0.015f, -8.0f, 1.0f, 1.0f }
             }
         },
         {
             "Drift Spec",
-            "Wide front track, -7 deg front camber, grippy neutral rear",
+            "Wide front track, -6 deg front camber, grippy neutral rear",
             VehicleTuning{
-                false,
-                { -0.065f, -0.020f, 0.00f, 3.0f, 1.60f, 1.00f, 1.08f, 1.15f, 0.090f, 0.020f, -7.0f },
-                { -0.055f, -0.010f, 0.00f, 2.0f, 1.35f, 1.02f, 1.08f, 1.25f, 0.055f, 0.010f, -1.5f }
+                false, false,
+                { -0.045f, -0.010f, 0.00f,  0.80f, 1.30f, 1.00f, 1.06f, 1.12f, 0.070f, 0.015f, -6.0f, 1.0f, 1.0f },
+                { -0.040f, -0.005f, 0.00f,  0.60f, 1.25f, 1.02f, 1.06f, 1.22f, 0.045f, 0.010f, -1.5f, 1.0f, 1.0f }
             }
         },
         {
             "Track / Time Attack",
             "Wide meats, low center of gravity, balanced track camber & damping",
             VehicleTuning{
-                false,
-                { -0.050f, -0.015f, 0.00f, 3.5f, 1.85f, 1.02f, 1.05f, 1.28f, 0.060f, 0.010f, -3.2f },
-                { -0.045f, -0.010f, 0.00f, 3.5f, 1.85f, 1.03f, 1.05f, 1.36f, 0.070f, 0.010f, -2.2f }
+                false, false,
+                { -0.038f, -0.005f, 0.00f,  1.00f, 1.40f, 1.02f, 1.04f, 1.20f, 0.050f, 0.010f, -3.0f, 1.0f, 1.0f },
+                { -0.035f, -0.005f, 0.00f,  1.00f, 1.40f, 1.02f, 1.04f, 1.28f, 0.060f, 0.010f, -2.0f, 1.0f, 1.0f }
             }
         },
         {
             "Donk / Big Rims",
-            "Lifted stance with massive 1.45x oversized low-profile wheels",
+            "Lifted stance with massive oversized low-profile wheels",
             VehicleTuning{
-                false,
-                { 0.140f, 0.120f, 0.12f, 2.0f, 1.40f, 1.45f, 1.72f, 1.05f, 0.050f, 0.020f, 0.0f },
-                { 0.140f, 0.120f, 0.12f, 2.0f, 1.40f, 1.45f, 1.72f, 1.10f, 0.055f, 0.020f, 0.0f }
+                false, false,
+                {  0.055f,  0.035f, 0.04f,  0.60f, 1.25f, 1.28f, 1.50f, 1.05f, 0.040f, 0.015f,  0.0f, 1.0f, 1.0f },
+                {  0.055f,  0.035f, 0.04f,  0.60f, 1.25f, 1.28f, 1.50f, 1.08f, 0.045f, 0.015f,  0.0f, 1.0f, 1.0f }
             }
         },
         {
             "Off-Road / Crawler",
-            "High lift, long suspension travel, oversized meaty tyres, plush shocks",
+            "Clean lift, extra travel, oversized meaty tyres, plush shocks",
             VehicleTuning{
-                false,
-                { 0.150f, 0.110f, 0.18f, -1.0f, 0.70f, 1.35f, 0.95f, 1.38f, 0.110f, 0.020f, 0.0f },
-                { 0.150f, 0.110f, 0.18f, -1.0f, 0.70f, 1.35f, 0.95f, 1.42f, 0.115f, 0.020f, 0.0f }
+                false, false,
+                {  0.065f,  0.035f, 0.07f, -0.20f, 0.90f, 1.25f, 0.95f, 1.28f, 0.075f, 0.015f,  0.0f, 1.0f, 1.0f },
+                {  0.065f,  0.035f, 0.07f, -0.20f, 0.90f, 1.25f, 0.95f, 1.32f, 0.080f, 0.015f,  0.0f, 1.0f, 1.0f }
             }
         },
         {
             "Carolina Squat",
-            "Sky-high front lift, tucked rear drop, wide deep-dish wheels",
+            "Lifted nose, tucked rear drop, wide deep-dish wheels",
             VehicleTuning{
-                false,
-                { 0.160f, 0.140f, 0.14f, 1.5f, 1.20f, 1.22f, 1.35f, 1.30f, 0.120f, 0.040f, 0.0f },
-                { -0.100f, -0.080f, -0.04f, 2.5f, 1.50f, 1.22f, 1.35f, 1.30f, 0.120f, 0.040f, -1.5f }
+                false, false,
+                {  0.065f,  0.045f, 0.05f,  0.50f, 1.20f, 1.15f, 1.25f, 1.22f, 0.085f, 0.025f,  0.0f, 1.0f, 1.0f },
+                { -0.055f, -0.025f, 0.00f,  0.80f, 1.35f, 1.15f, 1.25f, 1.22f, 0.085f, 0.025f, -1.5f, 1.0f, 1.0f }
             }
         },
     };

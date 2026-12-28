@@ -160,6 +160,11 @@ static const char* fmt_stiff(char (&buf)[40], float v) {
     return buf;
 }
 
+static const char* fmt_pct(char (&buf)[40], float scale) {
+    std::snprintf(buf, sizeof(buf), "%.0f%%", scale * 100.0f);
+    return buf;
+}
+
 struct RowList {
     RowDef items[28]{};
     int    count = 0;
@@ -182,9 +187,9 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, bool captur
     bool got_f = false, got_r = false;
     for (int i = 0; i < snap.stock_wheel_count; ++i) {
         const auto& w = snap.stock_wheels[i];
-        float tr = w.stock_tyre_radius > 0.05f ? w.stock_tyre_radius : w.tyre_radius;
-        float rr = w.stock_rim_radius  > 0.04f ? w.stock_rim_radius  : w.rim_radius;
-        float tw = w.stock_tyre_width  > 0.05f ? w.stock_tyre_width  : w.tyre_width;
+        float tr = w.tyre_radius > 0.05f ? w.tyre_radius : w.stock_tyre_radius;
+        float rr = w.rim_radius  > 0.04f ? w.rim_radius  : w.stock_rim_radius;
+        float tw = w.tyre_width  > 0.05f ? w.tyre_width  : w.stock_tyre_width;
         if (!w.is_rear && !got_f) { f_tyre_r = tr; f_rim_r = rr; f_width = tw; got_f = true; }
         if ( w.is_rear && !got_r) { r_tyre_r = tr; r_rim_r = rr; r_width = tw; got_r = true; }
     }
@@ -212,8 +217,13 @@ static void build_rows(int tab_idx, const UiTelemetrySnapshot& snap, bool captur
         rows.push_back(make_row(RowDef::Kind::Slider, "Rear Rim Size", "Rear rim diameter / sidewall profile", t.rear.rim_size_scale, 0.45f, 2.50f, 0.02f, 1.0f, fmt_scale_m(tb, t.rear.rim_size_scale, r_rim_r), false));
         rows.push_back(make_row(RowDef::Kind::Slider, "Front Wheel Width", "Front tyre & rim visual + physics width", t.front.wheel_width_scale, 0.40f, 2.50f, 0.03f, 1.0f, fmt_scale_m(tb, t.front.wheel_width_scale, f_width), false));
         rows.push_back(make_row(RowDef::Kind::Slider, "Rear Wheel Width", "Rear tyre & rim visual + physics width (fat drag slicks)", t.rear.wheel_width_scale, 0.40f, 2.50f, 0.03f, 1.0f, fmt_scale_m(tb, t.rear.wheel_width_scale, r_width), false));
+        rows.push_back(make_row(RowDef::Kind::Toggle, "Brake Customisation", "Toggle custom brake disc & caliper scaling (OFF restores stock)", 0, 0, 1, 1, 0, t.custom_brakes ? "ON" : "OFF", t.custom_brakes));
+        rows.push_back(make_row(RowDef::Kind::Slider, "Front Brake Disc Size", "Independent front brake rotor diameter scale (50%-220%)", t.front.brake_disc_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.front.brake_disc_scale), false));
+        rows.push_back(make_row(RowDef::Kind::Slider, "Rear Brake Disc Size", "Independent rear brake rotor diameter scale (50%-220%)", t.rear.brake_disc_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.rear.brake_disc_scale), false));
+        rows.push_back(make_row(RowDef::Kind::Slider, "Front Brake Caliper Size", "Independent front caliper scale & radial fit (50%-220%)", t.front.brake_caliper_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.front.brake_caliper_scale), false));
+        rows.push_back(make_row(RowDef::Kind::Slider, "Rear Brake Caliper Size", "Independent rear caliper scale & radial fit (50%-220%)", t.rear.brake_caliper_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.rear.brake_caliper_scale), false));
         rows.push_back(make_row(RowDef::Kind::Action, "Fix Burst Tyres & Refresh", "Repair all tyres and force visual wheel mesh sync", 0, 0, 0, 0, 0, "[ENTER]", false));
-        rows.push_back(make_row(RowDef::Kind::Action, "Reset Wheel Sizes to Stock", "Restore factory tyre radius, rim size & width", 0, 0, 0, 0, 0, "[ENTER]", false));
+        rows.push_back(make_row(RowDef::Kind::Action, "Reset Wheel & Brake Sizes", "Restore factory tyre, rim, width, brake disc & caliper sizes", 0, 0, 0, 0, 0, "[ENTER]", false));
     } else if (tab_idx == 2) { // STANCE
         rows.push_back(make_row(RowDef::Kind::Toggle, "Sync Front & Rear Axles", "Mirror front stance values to rear axle", 0, 0, 1, 1, 0, t.sync_axles ? "ON" : "OFF", t.sync_axles));
         rows.push_back(make_row(RowDef::Kind::Slider, "Front Track Width", "Push front wheels outward (+) or tuck inward (-)", t.front.track_width_m, -0.40f, 0.40f, 0.005f, 0.0f, fmt_m(tb, t.front.track_width_m), false));
@@ -284,9 +294,9 @@ static void build_basic_rows(int basic_tab, const UiTelemetrySnapshot& snap, int
     for (int i = 0; i < snap.stock_wheel_count; ++i) {
         const auto& w = snap.stock_wheels[i];
         if (!w.is_rear) {
-            f_tyre_r = w.stock_tyre_radius > 0.05f ? w.stock_tyre_radius : w.tyre_radius;
-            f_rim_r  = w.stock_rim_radius  > 0.04f ? w.stock_rim_radius  : w.rim_radius;
-            f_width  = w.stock_tyre_width  > 0.05f ? w.stock_tyre_width  : w.tyre_width;
+            f_tyre_r = w.tyre_radius > 0.05f ? w.tyre_radius : w.stock_tyre_radius;
+            f_rim_r  = w.rim_radius  > 0.04f ? w.rim_radius  : w.stock_rim_radius;
+            f_width  = w.tyre_width  > 0.05f ? w.tyre_width  : w.stock_tyre_width;
             break;
         }
     }
@@ -305,6 +315,9 @@ static void build_basic_rows(int basic_tab, const UiTelemetrySnapshot& snap, int
     rows.push_back(make_row(RowDef::Kind::Slider, "Wheel Width (All)", "Scale tyre & rim width across all wheels", t.front.wheel_width_scale, 0.40f, 2.50f, 0.03f, 1.0f, fmt_scale_m(tb, t.front.wheel_width_scale, f_width), false));
     rows.push_back(make_row(RowDef::Kind::Slider, "Track Width / Poke (All)", "Push all wheels outward (+) or tuck inward (-)", t.front.track_width_m, -0.40f, 0.40f, 0.005f, 0.0f, fmt_m(tb, t.front.track_width_m), false));
     rows.push_back(make_row(RowDef::Kind::Slider, "Camber Angle (All)", "Negative tilts tops inward (stance) on all wheels", t.front.camber_deg, -45.0f, 45.0f, 0.5f, 0.0f, fmt_deg(tb, t.front.camber_deg), false));
+    rows.push_back(make_row(RowDef::Kind::Toggle, "Brake Customisation", "Toggle custom brake disc & caliper scaling (OFF restores stock)", 0, 0, 1, 1, 0, t.custom_brakes ? "ON" : "OFF", t.custom_brakes));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Brake Disc Size (All)", "Scale all brake discs independently (50%-220%)", t.front.brake_disc_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.front.brake_disc_scale), false));
+    rows.push_back(make_row(RowDef::Kind::Slider, "Brake Caliper Size (All)", "Scale all brake calipers independently (50%-220%)", t.front.brake_caliper_scale, 0.50f, 2.20f, 0.05f, 1.0f, fmt_pct(tb, t.front.brake_caliper_scale), false));
     rows.push_back(make_row(RowDef::Kind::Action, "Save For THIS Car (Plate)", "Save stance ONLY to this specific car (model + plate)", 0, 0, 0, 0, 0,
         snap.plate[0] == '\0' ? "NO PLATE" : (snap.has_car_preset ? "OVERWRITE" : "SAVE"), false));
     rows.push_back(make_row(RowDef::Kind::Action, "Settle Vehicle On Ground", "Lift & settle tyres cleanly onto the road surface", 0, 0, 0, 0, 0, "[ENTER]", false));
@@ -371,11 +384,11 @@ bool UiMenu::is_open() const {
 
 int UiMenu::current_tab_item_count() const {
     if (!engine_.advanced_mode()) {
-        return (basic_tab_ == 0) ? 12 : 10;
+        return (basic_tab_ == 0) ? 15 : 10;
     }
     switch (tab_) {
     case Tab::Suspension: return 12;
-    case Tab::Wheels:     return 10;
+    case Tab::Wheels:     return 15;
     case Tab::Stance:     return 9;
     case Tab::Presets: {
         int pc = 0;
@@ -470,7 +483,13 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
             basic_preset_ = (basic_preset_ + (dir > 0 ? 1 : -1) + pc) % pc;
             return;
         }
-        if (selected_row_ == 11) {
+        if (selected_row_ == 8) {
+            t.custom_brakes = !t.custom_brakes;
+            engine_.set_tuning(t, true);
+            engine_.show_toast(t.custom_brakes ? "Brake Customisation: ON" : "Brake Customisation: OFF (stock restored)", 1.8);
+            return;
+        }
+        if (selected_row_ == 14) {
             handle_toggle_ui_mode();
             return;
         }
@@ -497,6 +516,14 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
         case 5: t.front.wheel_width_scale = t.rear.wheel_width_scale = clampf(t.front.wheel_width_scale + delta, r.lo, r.hi); break;
         case 6: t.front.track_width_m     = t.rear.track_width_m     = clampf(t.front.track_width_m     + delta, r.lo, r.hi); break;
         case 7: t.front.camber_deg        = t.rear.camber_deg        = clampf(t.front.camber_deg        + delta, r.lo, r.hi); break;
+        case 9:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.front.brake_disc_scale = t.rear.brake_disc_scale = clampf(t.front.brake_disc_scale + delta, r.lo, r.hi);
+            break;
+        case 10:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.front.brake_caliper_scale = t.rear.brake_caliper_scale = clampf(t.front.brake_caliper_scale + delta, r.lo, r.hi);
+            break;
         default: return;
         }
         engine_.set_tuning(t, true);
@@ -539,6 +566,10 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
             engine_.set_tuning(t, true);
         } else if (tab_ == Tab::Wheels && selected_row_ == 1) {
             engine_.set_lock_sidewall(!snap.lock_sidewall);
+        } else if (tab_ == Tab::Wheels && selected_row_ == 8) {
+            t.custom_brakes = !t.custom_brakes;
+            engine_.set_tuning(t, true);
+            engine_.show_toast(t.custom_brakes ? "Brake Customisation: ON" : "Brake Customisation: OFF (stock restored)", 1.8);
         }
         return;
     }
@@ -577,6 +608,24 @@ void UiMenu::handle_action_adjust(int dir, bool fine, bool coarse) {
         case 5: t.rear.rim_size_scale     = clampf(t.rear.rim_size_scale     + delta, r.lo, r.hi); if (t.sync_axles) t.front.rim_size_scale = t.rear.rim_size_scale; break;
         case 6: t.front.wheel_width_scale = clampf(t.front.wheel_width_scale + delta, r.lo, r.hi); break;
         case 7: t.rear.wheel_width_scale  = clampf(t.rear.wheel_width_scale  + delta, r.lo, r.hi); if (t.sync_axles) t.front.wheel_width_scale = t.rear.wheel_width_scale; break;
+        case 9:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.front.brake_disc_scale = clampf(t.front.brake_disc_scale + delta, r.lo, r.hi);
+            break;
+        case 10:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.rear.brake_disc_scale = clampf(t.rear.brake_disc_scale + delta, r.lo, r.hi);
+            if (t.sync_axles) t.front.brake_disc_scale = t.rear.brake_disc_scale;
+            break;
+        case 11:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.front.brake_caliper_scale = clampf(t.front.brake_caliper_scale + delta, r.lo, r.hi);
+            break;
+        case 12:
+            if (!t.custom_brakes) { t.custom_brakes = true; engine_.show_toast("Brake Customisation: ON", 1.6); }
+            t.rear.brake_caliper_scale = clampf(t.rear.brake_caliper_scale + delta, r.lo, r.hi);
+            if (t.sync_axles) t.front.brake_caliper_scale = t.rear.brake_caliper_scale;
+            break;
         default: return;
         }
     } else if (tab_ == Tab::Stance) {
@@ -633,10 +682,15 @@ void UiMenu::handle_action_accept() {
     if (!adv) {
         switch (selected_row_) {
         case 0: engine_.apply_builtin_preset(basic_preset_); break;
-        case 8: engine_.save_car_preset(); break;
-        case 9: engine_.settle_vehicle_on_ground(); break;
-        case 10: engine_.reset_current_to_stock(); break;
-        case 11: handle_toggle_ui_mode(); break;
+        case 8:
+            t.custom_brakes = !t.custom_brakes;
+            engine_.set_tuning(t, true);
+            engine_.show_toast(t.custom_brakes ? "Brake Customisation: ON" : "Brake Customisation: OFF (stock restored)", 1.8);
+            break;
+        case 11: engine_.save_car_preset(); break;
+        case 12: engine_.settle_vehicle_on_ground(); break;
+        case 13: engine_.reset_current_to_stock(); break;
+        case 14: handle_toggle_ui_mode(); break;
         default: break;
         }
         return;
@@ -658,13 +712,20 @@ void UiMenu::handle_action_accept() {
         } else if (selected_row_ == 1) {
             engine_.set_lock_sidewall(!snap.lock_sidewall);
         } else if (selected_row_ == 8) {
-            engine_.repair_and_clean_wheels();
-        } else if (selected_row_ == 9) {
-            t.front.wheel_size_scale  = 1.0f; t.rear.wheel_size_scale  = 1.0f;
-            t.front.rim_size_scale    = 1.0f; t.rear.rim_size_scale    = 1.0f;
-            t.front.wheel_width_scale = 1.0f; t.rear.wheel_width_scale = 1.0f;
+            t.custom_brakes = !t.custom_brakes;
             engine_.set_tuning(t, true);
-            engine_.show_toast("Reset wheel sizes to stock");
+            engine_.show_toast(t.custom_brakes ? "Brake Customisation: ON" : "Brake Customisation: OFF (stock restored)", 1.8);
+        } else if (selected_row_ == 13) {
+            engine_.repair_and_clean_wheels();
+        } else if (selected_row_ == 14) {
+            t.custom_brakes             = false;
+            t.front.wheel_size_scale    = 1.0f; t.rear.wheel_size_scale    = 1.0f;
+            t.front.rim_size_scale      = 1.0f; t.rear.rim_size_scale      = 1.0f;
+            t.front.wheel_width_scale   = 1.0f; t.rear.wheel_width_scale   = 1.0f;
+            t.front.brake_disc_scale    = 1.0f; t.rear.brake_disc_scale    = 1.0f;
+            t.front.brake_caliper_scale = 1.0f; t.rear.brake_caliper_scale = 1.0f;
+            engine_.set_tuning(t, true);
+            engine_.show_toast("Reset wheel & brake sizes to stock");
         }
     } else if (tab_ == Tab::Stance) {
         if (selected_row_ == 0) {
@@ -726,6 +787,9 @@ void UiMenu::handle_action_reset_item() {
         case 5: t.front.wheel_width_scale = t.rear.wheel_width_scale = 1.0f; break;
         case 6: t.front.track_width_m = t.rear.track_width_m = 0.0f; break;
         case 7: t.front.camber_deg    = t.rear.camber_deg    = 0.0f; break;
+        case 8: t.custom_brakes       = false; break;
+        case 9: t.front.brake_disc_scale    = t.rear.brake_disc_scale    = 1.0f; break;
+        case 10: t.front.brake_caliper_scale = t.rear.brake_caliper_scale = 1.0f; break;
         default: return;
         }
         engine_.set_tuning(t, true);
@@ -755,6 +819,11 @@ void UiMenu::handle_action_reset_item() {
         case 5: t.rear.rim_size_scale     = 1.0f; break;
         case 6: t.front.wheel_width_scale = 1.0f; break;
         case 7: t.rear.wheel_width_scale  = 1.0f; break;
+        case 8: t.custom_brakes           = false; break;
+        case 9: t.front.brake_disc_scale    = 1.0f; break;
+        case 10: t.rear.brake_disc_scale    = 1.0f; break;
+        case 11: t.front.brake_caliper_scale = 1.0f; break;
+        case 12: t.rear.brake_caliper_scale  = 1.0f; break;
         default: return;
         }
     } else if (tab_ == Tab::Stance) {
@@ -1432,7 +1501,7 @@ void UiMenu::render(const vise_draw_api_v1* d) {
         const float cred_y = panel_y + panel_h - ftr_h - 62.0f * sc;
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, panel_w - 24.0f * sc, 54.0f * sc, 1.0f, 1.0f, 1.0f, 0.04f, 5.0f * sc);
         d->draw_rect(d->ctx, panel_x + 12.0f * sc, cred_y, 3.0f * sc, 54.0f * sc, ac.r, ac.g, ac.b, 0.96f, 1.5f * sc);
-        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.4.0  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
+        draw_txt(d, panel_x + 24.0f * sc, cred_y + 6.0f * sc, "VIStancer v1.4.1  -  Created by Bepsi", 11.6f * sc, VISE_TEXT_WEIGHT_SEMIBOLD, 1.0f, 1.0f, 1.0f, 0.98f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 22.5f * sc, "Disclaimer: Independent GTA VI mod by Bepsi (Frame-Gen Safe).", 10.3f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
         draw_txt(d, panel_x + 24.0f * sc, cred_y + 36.5f * sc, "Not affiliated with or endorsed by the original VStancer team.", 10.1f * sc, VISE_TEXT_WEIGHT_REGULAR, 0.78f, 0.82f, 0.88f, 0.92f);
     } else {

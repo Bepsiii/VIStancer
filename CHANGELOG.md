@@ -4,6 +4,19 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.4.1] - 2026-12-28
+
+### Added
+- **Brake Disc & Caliper Customisation Toggle (`WHEELS` & `QUICK TUNE` tabs):**
+  - Added a dedicated **`Brake Customisation` (`ON` / `OFF`)** toggle with **independent Brake Disc Size (`50%–220%`)** and **independent Brake Caliper Size (`50%–220%`)** sliders (separate Front & Rear axles in Advanced mode, synced all-wheel sliders in Basic mode).
+  - Directly drives GTA VI's native `brakedisc_*` and `caliper_*` draw attachments (`FindAttachmentsByHash` + `CWheel+0x12A4`, now **18/18 verified RVAs**) so big-brake upgrades scale cleanly alongside custom rims, hold across wheel rebuilds, persist in `presets.ini`, and restore exact factory sizes immediately when toggled `OFF` or reset to stock.
+
+### Fixed
+- **Large Off-Road / Monster Tires Clipping Into Surfaces While Driving:** Triggers GTA VI's native physics-thread wheel `phBoundDisc` collider resizer (`WheelMgr+0x10 |= 0x100` → `ResizeWheelDiscBound`) together with the physics collider & cache rebuild so rolling wheel colliders resize dynamically in real time to match enlarged off-road tires without sinking into the road while driving.
+- **Preserved Aftermarket / Large Custom Rims (e.g. 22" Rims):** Skips mutating wheel/rim dimensions and `DrawHandler_MarkDirty(0x40)` when wheel sizes are left stock (`100%`), scales relative to each vehicle's actual equipped wheels, and skips auto-applying all-stock saved entries — so custom 22" rims stay full-sized when pulled out of a garage or stanced.
+- **Built-In Presets Floating & Bouncing on Apply:** Recalibrated all built-in presets against GTA VI's `CSuspension_RecalcLimits` so lifted and slammed presets preserve healthy compression/droop travel and stable spring damping, added a spring-rate collapse guard, and added an automatic gentle Z-clearance nudge whenever a preset jumps wheel radius upward so newly enlarged tyres kiss the pavement cleanly instead of bouncing.
+- **Instant Live Ride Height Animation:** Automatically wakes sleeping rigid-body physics (`PHYSICS::ACTIVATE_PHYSICS`) whenever suspension or wheel edits are applied so **Ride Height** visibly lowers/raises parked cars right away without needing to touch Air Ride or Settle first.
+
 ## [1.4.0] - 2026-12-26
 
 > **Thank you for 1,000+ combined downloads across GitHub, GTA6-Mods, and LibertyCity!**
