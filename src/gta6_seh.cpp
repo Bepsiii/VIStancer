@@ -586,6 +586,58 @@ bool seh_enforce_suspension(
     }
 }
 
+bool seh_read_steering_lock(const GameBridge& g, void* wheel_mgr, void** out_drive_hdl, float* out_lock_rad) noexcept {
+    if (out_drive_hdl) *out_drive_hdl = nullptr;
+    if (out_lock_rad)  *out_lock_rad  = 0.0f;
+    if (!g.verified || !ptr_plausible(wheel_mgr)) return false;
+    __try {
+        int32_t wcount = read_at<int32_t>(wheel_mgr, off::WheelMgr_WheelCount);
+        if (wcount <= 0 || wcount > 32) return false;
+        void** wheels = read_at<void**>(wheel_mgr, off::WheelMgr_Wheels);
+        if (!ptr_plausible(wheels)) return false;
+
+        for (int i = 0; i < wcount; ++i) {
+            void* w = wheels[i];
+            if (!ptr_plausible(w)) continue;
+            void* dh = read_at<void*>(w, off::Wheel_DriveHandlingPtr);
+            if (!ptr_plausible(dh)) continue;
+            float lock = read_at<float>(dh, off::DriveHdl_SteeringLock);
+            float inv  = read_at<float>(dh, off::DriveHdl_SteeringLockInv);
+            if (std::isfinite(lock) && lock > 0.08f && lock < 1.50f &&
+                std::isfinite(inv)  && inv  > 0.50f && inv  < 15.0f &&
+                std::fabs(lock * inv - 1.0f) < 0.05f) {
+                if (out_drive_hdl) *out_drive_hdl = dh;
+                if (out_lock_rad)  *out_lock_rad  = lock;
+                return true;
+            }
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool seh_write_steering_lock(const GameBridge& g, void* drive_hdl, float new_lock_rad) noexcept {
+    if (!g.verified || !ptr_plausible(drive_hdl) || !std::isfinite(new_lock_rad)) return false;
+    __try {
+        float cur_lock = read_at<float>(drive_hdl, off::DriveHdl_SteeringLock);
+        float cur_inv  = read_at<float>(drive_hdl, off::DriveHdl_SteeringLockInv);
+        if (!std::isfinite(cur_lock) || !std::isfinite(cur_inv) ||
+            cur_lock <= 0.08f || cur_lock >= 1.50f ||
+            std::fabs(cur_lock * cur_inv - 1.0f) >= 0.05f) {
+            return false;
+        }
+        // Clamp to 12 deg .. 75 deg (radians) so steering ratio math stays finite & drivable
+        float clamped = clampf(new_lock_rad, 0.20943951f, 1.30899694f);
+        if (std::fabs(cur_lock - clamped) < 0.0005f) return true;
+        write_at<float>(drive_hdl, off::DriveHdl_SteeringLock,    clamped);
+        write_at<float>(drive_hdl, off::DriveHdl_SteeringLockInv, 1.0f / clamped);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool seh_reset_wheel_stock(const GameBridge& g, void* wheel_ptr, const RawWheelState& stock, bool reset_wheel_dims) noexcept {
     RawWheelApply p{};
     p.apply_wheel_dims = reset_wheel_dims;

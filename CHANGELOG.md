@@ -4,6 +4,19 @@ All notable changes to **VIStancer** (by **Bepsi**) are documented in this file.
 
 > Disclaimer: VIStancer is an independent GTA VI mod created by Bepsi and is not affiliated with the original VStancer team.
 
+## [1.5.0] - 2027-01-01
+
+### Added
+- **Real Adjustable Steering Angle (`Max Steering Angle` — affects handling & drift lock):**
+  - Added per-vehicle-preset **Max Steering Angle** (`-20°` to `+35°`, clamped `12°–75°` total) in **STANCE → Camber & Steering Lock** (Advanced) and **QUICK TUNE → Stance & Steering** (Basic), plus live `Steer Lock` readout in **INFO**, `+18°` on the **Drift Spec** preset, and full `presets.ini` persistence (`steering_lock_delta_deg`).
+  - Updates both `DriveHandlingData + 0x08` (`fSteeringLock`) and `+0x0C` (`fSteeringLockInv = 1 / fSteeringLock`) with structural validation and per-model stock caching, automatically restoring stock on vehicle exit, vehicle switch, reset to stock, or plugin unload.
+- **Native DualSense / DualSense Edge / DualShock 4 & Multi-Runner Controller Stack:**
+  - Upgraded the background gamepad poller to a 4-layer stack: **XInput** + **SDL3** (skipping `"VISE Virtual Controller"`) + **Direct Windows HID Sony Reader** (DualSense `0x0CE6`, DualSense Edge `0x0DF2`, DualShock 4 `0x05C4`/`0x09CC`/`0x0BA0` over both USB & Bluetooth, shared non-exclusive handle, zero static DLL imports) + **`GameInput` PE IAT / `larp_hal.dll` fallback** (safely skipped when `native_input.dll` is loaded).
+- **Tidy Drill-Down Subcategories & Inline Section Headers:**
+  - Reorganized every tab in both Basic (`QUICK TUNE`) and Advanced (`SUSP`, `WHEELS`, `STANCE`, `PRESETS`, `SETTINGS`) modes into clean drill-down subcategories (`>` folders with live value previews, breadcrumb bar, and inline section headers) so every view fits on screen with zero scrolling.
+- **Auto-Match Shock Damping (`ON` / `OFF`, default `ON`):**
+  - Added an **Auto-Match Shock Damping** toggle in **SUSP → Springs & Shocks**, **QUICK TUNE → Suspension**, and **SETTINGS → Behavior & Auto-Apply** (`auto_match_damping = true` in `VIStancer.ini`). Adjusting **Spring Stiffness** automatically scales **Shock Damping** by $\sqrt{k_{\text{eff}} / k_0}$ relative to each car's stock spring rate so stiff coilovers stay planted without bouncing while tires remain flush on the ground.
+
 ## [1.4.1] - 2026-12-28
 
 ### Added

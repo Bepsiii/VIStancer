@@ -347,8 +347,9 @@ struct AxleTuning {
 };
 
 struct VehicleTuning {
-    bool       sync_axles    = false;
-    bool       custom_brakes = false;
+    bool       sync_axles              = false;
+    bool       custom_brakes           = false;
+    float      steering_lock_delta_deg = 0.0f; // Real handling max front steering lock delta (-20..+35 deg)
     AxleTuning front{};
     AxleTuning rear{};
 };
@@ -366,13 +367,13 @@ inline const NamedPreset* builtin_presets(int* out_count) {
         {
             "Stock",
             "Restore exact factory suspension, stance & wheel dimensions",
-            VehicleTuning{ false, false, AxleTuning{}, AxleTuning{} }
+            VehicleTuning{ false, false, 0.0f, AxleTuning{}, AxleTuning{} }
         },
         {
             "Flush Street",
             "Clean street drop, flush fitment, subtle -2.5 deg camber",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 { -0.040f,  0.000f, 0.00f,  0.40f, 1.15f, 1.03f, 1.08f, 1.10f, 0.035f, 0.010f, -2.2f, 1.0f, 1.0f },
                 { -0.040f,  0.000f, 0.00f,  0.40f, 1.15f, 1.03f, 1.08f, 1.15f, 0.045f, 0.010f, -2.5f, 1.0f, 1.0f }
             }
@@ -381,16 +382,16 @@ inline const NamedPreset* builtin_presets(int* out_count) {
             "Slammed / Stance",
             "Tucked fenders, deep air-ride slam, -7.5 deg camber, firm coils",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 { -0.065f, -0.025f, 0.00f,  1.00f, 1.45f, 0.98f, 1.08f, 1.12f, 0.055f, 0.015f, -6.5f, 1.0f, 1.0f },
                 { -0.065f, -0.025f, 0.00f,  1.00f, 1.45f, 0.98f, 1.08f, 1.18f, 0.065f, 0.015f, -8.0f, 1.0f, 1.0f }
             }
         },
         {
             "Drift Spec",
-            "Wide front track, -6 deg front camber, grippy neutral rear",
+            "Wide front track, +18 deg real steering angle, -6 deg front camber",
             VehicleTuning{
-                false, false,
+                false, false, 18.0f,
                 { -0.045f, -0.010f, 0.00f,  0.80f, 1.30f, 1.00f, 1.06f, 1.12f, 0.070f, 0.015f, -6.0f, 1.0f, 1.0f },
                 { -0.040f, -0.005f, 0.00f,  0.60f, 1.25f, 1.02f, 1.06f, 1.22f, 0.045f, 0.010f, -1.5f, 1.0f, 1.0f }
             }
@@ -399,7 +400,7 @@ inline const NamedPreset* builtin_presets(int* out_count) {
             "Track / Time Attack",
             "Wide meats, low center of gravity, balanced track camber & damping",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 { -0.038f, -0.005f, 0.00f,  1.00f, 1.40f, 1.02f, 1.04f, 1.20f, 0.050f, 0.010f, -3.0f, 1.0f, 1.0f },
                 { -0.035f, -0.005f, 0.00f,  1.00f, 1.40f, 1.02f, 1.04f, 1.28f, 0.060f, 0.010f, -2.0f, 1.0f, 1.0f }
             }
@@ -408,7 +409,7 @@ inline const NamedPreset* builtin_presets(int* out_count) {
             "Donk / Big Rims",
             "Lifted stance with massive oversized low-profile wheels",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 {  0.055f,  0.035f, 0.04f,  0.60f, 1.25f, 1.28f, 1.50f, 1.05f, 0.040f, 0.015f,  0.0f, 1.0f, 1.0f },
                 {  0.055f,  0.035f, 0.04f,  0.60f, 1.25f, 1.28f, 1.50f, 1.08f, 0.045f, 0.015f,  0.0f, 1.0f, 1.0f }
             }
@@ -417,7 +418,7 @@ inline const NamedPreset* builtin_presets(int* out_count) {
             "Off-Road / Crawler",
             "Clean lift, extra travel, oversized meaty tyres, plush shocks",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 {  0.065f,  0.035f, 0.07f, -0.20f, 0.90f, 1.25f, 0.95f, 1.28f, 0.075f, 0.015f,  0.0f, 1.0f, 1.0f },
                 {  0.065f,  0.035f, 0.07f, -0.20f, 0.90f, 1.25f, 0.95f, 1.32f, 0.080f, 0.015f,  0.0f, 1.0f, 1.0f }
             }
@@ -426,7 +427,7 @@ inline const NamedPreset* builtin_presets(int* out_count) {
             "Carolina Squat",
             "Lifted nose, tucked rear drop, wide deep-dish wheels",
             VehicleTuning{
-                false, false,
+                false, false, 0.0f,
                 {  0.065f,  0.045f, 0.05f,  0.50f, 1.20f, 1.15f, 1.25f, 1.22f, 0.085f, 0.025f,  0.0f, 1.0f, 1.0f },
                 { -0.055f, -0.025f, 0.00f,  0.80f, 1.35f, 1.15f, 1.25f, 1.22f, 0.085f, 0.025f, -1.5f, 1.0f, 1.0f }
             }

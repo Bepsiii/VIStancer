@@ -39,6 +39,7 @@ struct UiTelemetrySnapshot {
     bool                 auto_apply_cars    = true;
     bool                 auto_apply_models  = true;
     bool                 lock_sidewall      = true;
+    bool                 auto_match_damping = true;
     bool                 lock_controls      = true;
     bool                 controls_locked    = false;
     bool                 advanced_mode      = false;
@@ -50,6 +51,9 @@ struct UiTelemetrySnapshot {
     double               toast_timer_s      = 0.0;
     char                 toast_text[160]{};
     VehicleTuning        tuning{};
+    bool                 has_steer_lock     = false;
+    float                stock_steer_deg    = 0.0f;
+    float                live_steer_deg     = 0.0f;
     gta6::RawWheelState  live_wheels[16]{};
     int                  live_wheel_count   = 0;
     gta6::RawWheelState  stock_wheels[16]{};
@@ -74,6 +78,7 @@ public:
     void on_tick(double dt_seconds);
 
     // Thread-safe accessors for HUD/UI
+    uint64_t target_image_base() const noexcept { return game_.image_base; }
     bool has_active_toast() const noexcept { return has_active_toast_.load(std::memory_order_relaxed); }
     void set_menu_open_hint(bool open) noexcept { menu_open_hint_.store(open, std::memory_order_relaxed); }
     UiTelemetrySnapshot snapshot_for_ui() const;
@@ -93,6 +98,7 @@ public:
     void set_auto_apply_cars(bool enabled);
     void set_auto_apply_models(bool enabled);
     void set_lock_sidewall(bool enabled);
+    void set_auto_match_damping(bool enabled);
     void set_lock_controls(bool enabled);
     bool lock_controls() const noexcept { return lock_controls_atomic_.load(std::memory_order_relaxed); }
     bool is_other_vise_menu_open() const;
@@ -135,6 +141,8 @@ private:
     void call_native_disable_control(int32_t control_group, uint32_t action_hash, bool disable_related);
     void block_game_controls_frame();
     void resolve_input_lock_exports();
+    void restore_active_steering_lock();
+    void apply_steering_lock_for_current(void* wheel_mgr, const VehicleTuning& t);
 
     bool apply_tuning_live(void* veh_ptr, void* wheel_mgr, const VehicleStockSnapshot& stock, const VehicleTuning& t, bool refresh_visuals);
     void load_config_ini();
@@ -206,6 +214,14 @@ private:
     float             target_susp_height_[16]{};
     float             target_hydro_raise_[16]{};
 
+    // Script-thread-only DriveHandlingData* steering lock cache & active override tracking
+    std::unordered_map<void*, float> stock_steer_by_drive_hdl_;
+    void*             active_drive_hdl_       = nullptr;
+    bool              active_steer_modified_  = false;
+    bool              cur_has_steer_lock_     = false;
+    float             cur_stock_steer_deg_    = 0.0f;
+    float             cur_live_steer_deg_     = 0.0f;
+
     // Script-thread-only cached brake targets (re-applies after async DrawHandler wheel rebuilds)
     bool              has_brake_targets_      = false;
     int               brake_enforce_frames_   = 0;
@@ -236,10 +252,11 @@ private:
     PadBinding    pad_menu_bind_    = { static_cast<uint16_t>(PAD_LB | PAD_DOWN) }; // LB+Down default
     AccentColor   accent_color_     = AccentColor::Magenta;
     OverlayMode   overlay_mode_     = OverlayMode::External;
-    bool          auto_apply_cars_  = true;
-    bool     auto_apply_models_  = true;
-    bool     lock_sidewall_      = true;
-    bool     lock_controls_      = true;
+    bool          auto_apply_cars_    = true;
+    bool          auto_apply_models_  = true;
+    bool          lock_sidewall_      = true;
+    bool          auto_match_damping_ = true;
+    bool          lock_controls_      = true;
     bool     advanced_mode_      = false;
     bool     menu_pos_right_     = false;
     int      last_tab_           = 0;

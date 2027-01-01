@@ -99,6 +99,9 @@ static bool is_axle_stock(const AxleTuning& a) noexcept {
 }
 
 static bool is_tuning_stock(const VehicleTuning& t) noexcept {
+    if (std::fabs(t.steering_lock_delta_deg) >= 0.05f) {
+        return false;
+    }
     if (t.custom_brakes) {
         if (std::fabs(t.front.brake_disc_scale - 1.0f)    >= 0.005f ||
             std::fabs(t.front.brake_caliper_scale - 1.0f) >= 0.005f ||
@@ -366,6 +369,7 @@ bool StanceEngine::init(const vise_host_api_v1* host, const std::string& plugin_
 
 void StanceEngine::shutdown() {
     set_game_controls_locked(false);
+    restore_active_steering_lock();
     save_config_ini(false);
     save_presets_ini(false);
     stop_io_thread();
@@ -374,6 +378,7 @@ void StanceEngine::shutdown() {
     tuning_by_veh_.clear();
     live_wheels_.clear();
     cur_stock_wheels_.clear();
+    stock_steer_by_drive_hdl_.clear();
 }
 
 void StanceEngine::resolve_natives() {
@@ -934,6 +939,69 @@ void StanceEngine::set_game_controls_locked(bool locked) {
     }
 }
 
+void StanceEngine::restore_active_steering_lock() {
+    if (active_steer_modified_ && active_drive_hdl_) {
+        auto it = stock_steer_by_drive_hdl_.find(active_drive_hdl_);
+        if (it != stock_steer_by_drive_hdl_.end()) {
+            gta6::seh_write_steering_lock(game_, active_drive_hdl_, it->second);
+        }
+        active_steer_modified_ = false;
+    }
+    active_drive_hdl_ = nullptr;
+}
+
+void StanceEngine::apply_steering_lock_for_current(void* wheel_mgr, const VehicleTuning& t) {
+    void* dh = nullptr;
+    float live_rad = 0.0f;
+    if (!gta6::seh_read_steering_lock(game_, wheel_mgr, &dh, &live_rad) || !dh) {
+        restore_active_steering_lock();
+        std::lock_guard<std::mutex> lk(mtx_);
+        cur_has_steer_lock_  = false;
+        cur_stock_steer_deg_ = 0.0f;
+        cur_live_steer_deg_  = 0.0f;
+        return;
+    }
+
+    if (active_drive_hdl_ != nullptr && active_drive_hdl_ != dh) {
+        restore_active_steering_lock();
+    }
+
+    auto it = stock_steer_by_drive_hdl_.find(dh);
+    if (it == stock_steer_by_drive_hdl_.end()) {
+        if (stock_steer_by_drive_hdl_.size() > 128) {
+            stock_steer_by_drive_hdl_.clear();
+        }
+        stock_steer_by_drive_hdl_[dh] = live_rad;
+        it = stock_steer_by_drive_hdl_.find(dh);
+    }
+    const float stock_rad = it->second;
+
+    if (std::fabs(t.steering_lock_delta_deg) >= 0.05f) {
+        float target_rad = clampf(stock_rad + (t.steering_lock_delta_deg * kDegToRad),
+                                  12.0f * kDegToRad, 75.0f * kDegToRad);
+        if (gta6::seh_write_steering_lock(game_, dh, target_rad)) {
+            active_drive_hdl_      = dh;
+            active_steer_modified_ = true;
+            live_rad               = target_rad;
+        }
+    } else {
+        if (active_steer_modified_ && active_drive_hdl_ == dh) {
+            gta6::seh_write_steering_lock(game_, dh, stock_rad);
+            active_steer_modified_ = false;
+            live_rad               = stock_rad;
+        } else {
+            // Keep tracking live stock value cleanly
+            live_rad = stock_rad;
+        }
+        active_drive_hdl_ = dh;
+    }
+
+    std::lock_guard<std::mutex> lk(mtx_);
+    cur_has_steer_lock_  = true;
+    cur_stock_steer_deg_ = stock_rad * kRadToDeg;
+    cur_live_steer_deg_  = live_rad  * kRadToDeg;
+}
+
 bool StanceEngine::apply_tuning_live(
     void* veh_ptr,
     void* wheel_mgr,
@@ -1041,6 +1109,7 @@ void StanceEngine::on_tick(double dt_seconds) {
     }
 
     if (!valid_veh) {
+        restore_active_steering_lock();
         has_susp_targets_ = false;
         susp_target_count_ = 0;
         has_brake_targets_ = false;
@@ -1059,6 +1128,9 @@ void StanceEngine::on_tick(double dt_seconds) {
             cur_handle_lo_ = 0;
             cur_handle_hi_ = 0;
             cur_plate_.clear();
+            cur_has_steer_lock_ = false;
+            cur_stock_steer_deg_ = 0.0f;
+            cur_live_steer_deg_ = 0.0f;
             live_wheels_.clear();
             dirty_apply_ = false;
             pending_reset_ = false;
@@ -1104,6 +1176,7 @@ void StanceEngine::on_tick(double dt_seconds) {
     bool same_veh = (veh_ptr == cur_veh_ptr_ && wheel_mgr == cur_wheel_mgr_ &&
                      veh_lo == cur_handle_lo_ && veh_hi == cur_handle_hi_);
     if (!same_veh) {
+        restore_active_steering_lock();
         has_susp_targets_ = false;
         susp_target_count_ = 0;
         has_brake_targets_ = false;
@@ -1339,6 +1412,7 @@ void StanceEngine::on_tick(double dt_seconds) {
             gta6::seh_reset_wheel_stock(game_, raw_wheels[i].wheel_ptr, stock_copy.wheels[i], reset_dims);
         }
         gta6::seh_refresh_vehicle(game_, veh_ptr, wheel_mgr, true, reset_dims);
+        apply_steering_lock_for_current(wheel_mgr, tuning_copy);
         if (reset_brakes) {
             gta6::seh_apply_brake_scales(game_, veh_ptr, wheel_mgr, stock_copy.brake_baseline, false,
                 1.0f, 1.0f, 1.0f, 1.0f, stock_copy.wheels.data(), static_cast<int>(stock_copy.wheels.size()));
@@ -1373,6 +1447,7 @@ void StanceEngine::on_tick(double dt_seconds) {
 
         call_native_allow_clearance(veh_lo, veh_hi);
         bool now_custom_dims = apply_tuning_live(veh_ptr, wheel_mgr, stock_copy, tuning_copy, do_visuals);
+        apply_steering_lock_for_current(wheel_mgr, tuning_copy);
 
         // Apply or restore independent brake disc & caliper scales
         const bool want_brakes = tuning_copy.custom_brakes;
@@ -1438,6 +1513,9 @@ void StanceEngine::on_tick(double dt_seconds) {
             has_susp_targets_ = false;
             susp_target_count_ = 0;
         }
+    } else if (!same_veh) {
+        // Vehicle just entered with stock tuning: populate DriveHandlingData steering telemetry cleanly
+        apply_steering_lock_for_current(wheel_mgr, tuning_copy);
     }
 
     if (do_fix) {
@@ -1465,10 +1543,11 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     std::string ck = make_car_key(cur_model_hash_, cur_plate_);
     snap.has_car_preset    = (!ck.empty() && car_presets_.count(ck) > 0);
     snap.has_model_preset  = (cur_model_hash_ != 0 && model_presets_.count(cur_model_hash_) > 0);
-    snap.auto_apply_cars   = auto_apply_cars_;
-    snap.auto_apply_models = auto_apply_models_;
-    snap.lock_sidewall     = lock_sidewall_;
-    snap.lock_controls     = lock_controls_;
+    snap.auto_apply_cars    = auto_apply_cars_;
+    snap.auto_apply_models  = auto_apply_models_;
+    snap.lock_sidewall      = lock_sidewall_;
+    snap.auto_match_damping = auto_match_damping_;
+    snap.lock_controls      = lock_controls_;
     snap.controls_locked   = controls_locked_.load(std::memory_order_relaxed);
     snap.advanced_mode     = advanced_mode_;
     snap.menu_pos_right    = menu_pos_right_;
@@ -1479,6 +1558,9 @@ UiTelemetrySnapshot StanceEngine::snapshot_for_ui() const {
     snap.toast_timer_s     = toast_timer_s_;
     std::snprintf(snap.toast_text, sizeof(snap.toast_text), "%s", toast_text_.c_str());
     snap.tuning            = cur_tuning_;
+    snap.has_steer_lock    = cur_has_steer_lock_;
+    snap.stock_steer_deg   = cur_stock_steer_deg_;
+    snap.live_steer_deg    = cur_live_steer_deg_;
     snap.live_wheel_count  = std::min(static_cast<int>(live_wheels_.size()), 16);
     for (int i = 0; i < snap.live_wheel_count; ++i) snap.live_wheels[i] = live_wheels_[i];
     snap.stock_wheel_count = std::min(static_cast<int>(cur_stock_wheels_.size()), 16);
@@ -1683,6 +1765,17 @@ void StanceEngine::set_lock_sidewall(bool enabled) {
     save_config_ini();
 }
 
+void StanceEngine::set_auto_match_damping(bool enabled) {
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        auto_match_damping_ = enabled;
+        toast_text_ = enabled ? "Auto-Match Shock Damping: ON" : "Auto-Match Shock Damping: OFF (manual)";
+        toast_timer_s_ = 2.0;
+        has_active_toast_.store(true, std::memory_order_relaxed);
+    }
+    save_config_ini();
+}
+
 void StanceEngine::set_lock_controls(bool enabled) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
@@ -1737,6 +1830,8 @@ void StanceEngine::load_config_ini() {
             auto_apply_models_ = (v == "1" || v == "true" || v == "True");
         } else if (k == "lock_sidewall") {
             lock_sidewall_ = (v == "1" || v == "true" || v == "True");
+        } else if (k == "auto_match_damping") {
+            auto_match_damping_ = (v == "1" || v == "true" || v == "True");
         } else if (k == "lock_controls") {
             lock_controls_ = (v == "1" || v == "true" || v == "True");
         } else if (k == "ui_mode") {
@@ -1873,7 +1968,7 @@ void StanceEngine::save_config_ini(bool async) {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         path = config_path_;
-        out << "# VIStancer v1.4.1 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
+        out << "# VIStancer v1.5.0 by Bepsi (GTA VI 1.0.2.1 / VISE)\n";
         out << "# Independent mod - not affiliated with the original VStancer team.\n";
         out << "[vistancer]\n";
         out << "# Menu mode: basic (Quick Tune) or advanced (all per-axle tabs)\n";
@@ -1894,6 +1989,7 @@ void StanceEngine::save_config_ini(bool async) {
         out << "auto_apply_cars = " << (auto_apply_cars_ ? "true" : "false") << "\n";
         out << "auto_apply_models = " << (auto_apply_models_ ? "true" : "false") << "\n";
         out << "lock_sidewall = " << (lock_sidewall_ ? "true" : "false") << "\n";
+        out << "auto_match_damping = " << (auto_match_damping_ ? "true" : "false") << "\n";
         out << "lock_controls = " << (lock_controls_ ? "true" : "false") << "\n";
     }
     if (async) {
@@ -1964,6 +2060,8 @@ void StanceEngine::load_presets_ini() {
             cur.sync_axles = (v == "1" || v == "true");
         } else if (k == "custom_brakes") {
             cur.custom_brakes = (v == "1" || v == "true");
+        } else if (k == "steering_lock_delta_deg") {
+            cur.steering_lock_delta_deg = clampf(std::strtof(v.c_str(), nullptr), -20.0f, 35.0f);
         } else {
             float fv = std::strtof(v.c_str(), nullptr);
             if (!parse_axle_kv(k, fv, "front.", cur.front)) {
@@ -1987,6 +2085,7 @@ void StanceEngine::save_presets_ini(bool async) {
             out << "[slot:" << (i + 1) << "]\n";
             out << "sync_axles=" << (custom_slots_[i].sync_axles ? 1 : 0) << "\n";
             out << "custom_brakes=" << (custom_slots_[i].custom_brakes ? 1 : 0) << "\n";
+            out << "steering_lock_delta_deg=" << custom_slots_[i].steering_lock_delta_deg << "\n";
             write_axle_ini(out, "front.", custom_slots_[i].front);
             write_axle_ini(out, "rear.",  custom_slots_[i].rear);
             out << "\n";
@@ -1996,6 +2095,7 @@ void StanceEngine::save_presets_ini(bool async) {
             out << "[car:" << kv.first << "]\n";
             out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
             out << "custom_brakes=" << (kv.second.custom_brakes ? 1 : 0) << "\n";
+            out << "steering_lock_delta_deg=" << kv.second.steering_lock_delta_deg << "\n";
             write_axle_ini(out, "front.", kv.second.front);
             write_axle_ini(out, "rear.",  kv.second.rear);
             out << "\n";
@@ -2007,6 +2107,7 @@ void StanceEngine::save_presets_ini(bool async) {
             out << hdr;
             out << "sync_axles=" << (kv.second.sync_axles ? 1 : 0) << "\n";
             out << "custom_brakes=" << (kv.second.custom_brakes ? 1 : 0) << "\n";
+            out << "steering_lock_delta_deg=" << kv.second.steering_lock_delta_deg << "\n";
             write_axle_ini(out, "front.", kv.second.front);
             write_axle_ini(out, "rear.",  kv.second.rear);
             out << "\n";

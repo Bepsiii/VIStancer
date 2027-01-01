@@ -70,6 +70,7 @@ constexpr size_t Wheel_StockTyreRadius        = 0x1098; // float (read-only stoc
 constexpr size_t Wheel_StockRimRadius         = 0x109C; // float (read-only stock)
 
 constexpr size_t Wheel_VehiclePtr             = 0x1160; // CVehicle*
+constexpr size_t Wheel_DriveHandlingPtr       = 0x1170; // DriveHandlingData* (cached from CVehicleECS_C17)
 constexpr size_t Wheel_SuspensionPtr          = 0x1180; // CSuspension*
 constexpr size_t Wheel_SuspTelemetryPtr       = 0x1188; // CSuspensionTelemetry* (+0x14 = compression)
 constexpr size_t Wheel_FlagsLow               = 0x1190; // uint64_t
@@ -116,6 +117,10 @@ constexpr size_t SuspHdl_ReboundDamp          = 0x000C; // float
 constexpr size_t SuspHdl_LowerLimit           = 0x008C; // float
 constexpr size_t SuspHdl_UpperLimit           = 0x0090; // float
 constexpr size_t SuspHdl_Raise                = 0x009C; // float
+
+// DriveHandlingData (CWheel + 0x1170) - verified via 0x144FE3766 & 0x140EFA0B4
+constexpr size_t DriveHdl_SteeringLock        = 0x0008; // float (fSteeringLock in radians)
+constexpr size_t DriveHdl_SteeringLockInv     = 0x000C; // float (cached 1.0f / fSteeringLock)
 
 // CWheel flags (at CWheel + 0x1198)
 constexpr uint64_t kWheelFlagRightSide        = 1ull << 1; // 0x02
@@ -227,6 +232,8 @@ bool  seh_apply_brake_scales(
     int stock_count) noexcept;
 bool  seh_apply_wheel(const GameBridge& g, void* wheel_ptr, const RawWheelApply& params) noexcept;
 bool  seh_enforce_suspension(const GameBridge& g, void* wheel_mgr, const float* target_height, const float* target_hydro, int count) noexcept;
+bool  seh_read_steering_lock(const GameBridge& g, void* wheel_mgr, void** out_drive_hdl, float* out_lock_rad) noexcept;
+bool  seh_write_steering_lock(const GameBridge& g, void* drive_hdl, float new_lock_rad) noexcept;
 bool  seh_reset_wheel_stock(const GameBridge& g, void* wheel_ptr, const RawWheelState& stock, bool reset_wheel_dims) noexcept;
 bool  seh_refresh_vehicle(const GameBridge& g, void* vehicle_ptr, void* wheel_mgr, bool refresh_visuals, bool wheel_dims_changed) noexcept;
 

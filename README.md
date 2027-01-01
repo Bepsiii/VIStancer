@@ -1,4 +1,4 @@
-# VIStancer v1.4.1
+# VIStancer v1.5.0
 
 **Full real-time Suspension, Wheel Size, and Stance Tuner for Grand Theft Auto VI**  
 **Created by Bepsi**
@@ -23,7 +23,7 @@
 ## Installation
 
 ### Option A — One-Click Installer (Recommended for VODKA)
-1. Download **`VIStancer-v1.4.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
+1. Download **`VIStancer-v1.5.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest) and extract it to any temporary folder.
 2. Double-click **`Install-VIStancer.cmd`** (or run `powershell -ExecutionPolicy Bypass -File Install-VIStancer.ps1`).
 3. The installer auto-detects your VODKA / VISE folder, checks `vise_core.dll` and `vise.ini`, preserves any existing `VIStancer.ini` / `presets.ini`, and installs `plugins\VIStancer.asi`.
 
@@ -37,7 +37,7 @@
 > ```
 
 ### Option B — VISE `1.0+` Manager (Drag & Drop)
-1. Download **`VIStancer-v1.4.1-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest).
+1. Download **`VIStancer-v1.5.0-windows-x64.zip`** from [Releases](https://github.com/Bepsiii/VIStancer/releases/latest).
 2. Drag and drop the ZIP straight into **VISE Manager** — the included `vise.mod.json` (`vise.mod.v1`) installs VIStancer cleanly as a single toggleable package.
 
 ### Option C — Manual Installation
@@ -52,17 +52,16 @@
 
 ## Features
 
-### Basic & Advanced UI Modes (`F` Key / `Y` / `Triangle` / `SETTINGS`)
-- **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Clean single-page stance tuner with Quick Presets, synced Ride Height, Air Ride/Slam, Wheel Size, **Rim Size**, Wheel Width, Track Width, Camber, **Brake Customisation (Disc & Caliper Size)**, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
-- **Advanced Mode (`SUSP` | `WHEELS` | `STANCE` | `PRESETS` | `INFO` | `SETTINGS`):** Full independent Front & Rear axle suspension, rim/tyre ratios, hub offsets, spring stiffness, shock damping, Custom Slots 1–5, and live per-wheel telemetry.
+### Basic & Advanced UI Modes + Tidy Subcategories (`F` Key / `Y` / `Triangle` / `SETTINGS`)
+- **Tidy Subcategories & Breadcrumbs:** Every tab is organized into clean drill-down subcategories (`>` folders with live value previews and inline section headers) — zero scrolling on every view, with **`Enter / Right / A`** to open and **`Backspace / Esc / B`** to return.
+- **Basic Mode (`QUICK TUNE` | `SETTINGS`):** Streamlined stance tuner with Quick Presets, **`Suspension >`**, **`Wheels & Brakes >`**, **`Stance & Steering >`**, Save For THIS Car, Settle On Ground, Reset To Stock, and **Switch to Advanced Mode**.
+- **Advanced Mode (`SUSP` | `WHEELS` | `STANCE` | `PRESETS` | `INFO` | `SETTINGS`):** Full independent Front & Rear axle suspension, rim/tyre ratios, hub offsets, spring stiffness with **Auto-Match Shock Damping**, real **Max Steering Angle**, Custom Slots 1–5, and live per-wheel telemetry.
+- **4-Layer Controller Support (Xbox, DualSense, DualSense Edge, DualShock 4 & Multi-Runner):** XInput + SDL3 + direct Windows HID Sony DualSense/DS4 (USB & Bluetooth) + `GameInput` IAT / `larp_hal.dll` fallback — all dynamically loaded on a background thread with zero extra DLL imports.
 - **Full Last-Settings Persistence:** Press **`F`** (keyboard), **`Y` / `Triangle`** (controller), or toggle **`UI Mode`** in Quick Tune / Settings anytime — VIStancer automatically remembers your last UI mode (`Basic` or `Advanced`), menu position (`Top-Left` or `Top-Right`), last active tab, accent colour, hotkeys, and controller bind across game restarts.
 
 ### 1. Suspension Tab (Independent Front & Rear Axles + Axle Sync)
-- **Ride Height** (`-0.35 m` to `+0.50 m`) — adjusts spring ride height and recalculates suspension travel limits cleanly.
-- **Air Ride / Slam** (`-0.35 m` to `+0.50 m`) — hydraulic bypass offset for extreme slammed or lifted builds.
-- **Travel / Droop Extension** (`-0.20 m` to `+0.40 m`) — tune lower suspension travel for off-road crawlers or tight stance.
-- **Spring Stiffness** (`-5.00` to `+15.00`) — per-vehicle spring rate offset (doesn't corrupt other vehicles sharing handling data).
-- **Shock Damping** (`0.10x` to `4.00x`) — per-vehicle compression & rebound damping multiplier.
+- **Height & Air Ride:** **Ride Height** (`-0.35 m` to `+0.50 m`), **Air Ride / Slam** (`-0.35 m` to `+0.50 m`), and **Travel / Droop Extension** (`-0.20 m` to `+0.40 m`).
+- **Springs & Shocks:** **Spring Stiffness** (`-5.00` to `+15.00`), **Shock Damping** (`0.10x` to `4.00x`), and **Auto-Match Shock Damping** (automatically scales shock damping with spring stiffness to keep stiff setups planted without bouncing).
 - **Settle Vehicle On Ground** — snaps suspension cleanly onto the road surface after big height changes.
 
 ### 2. Wheels Tab (Independent Front & Rear Axles)
@@ -77,6 +76,7 @@
 - **Track Width / Poke** (`-0.40 m` to `+0.40 m`) — push wheels outward or tuck inward (auto-mirrored left/right).
 - **Hub / Spacer Offset** (`-0.30 m` to `+0.30 m`) — fine-tune rim/hub offset relative to brake calipers (auto-mirrored left/right).
 - **Camber Angle** (`-45.0°` to `+45.0°`) — negative stance camber or positive tilt (auto-mirrored left/right).
+- **Max Steering Angle** (`-20°` to `+35°`, clamped `12°–75°`) — real handling front-wheel steering lock (tightens turning radius and unlocks deep drift angle; automatically restores stock on exit/switch/reset).
 - **Copy Front → Rear Axle** & **Reset Full Vehicle to Stock**.
 
 ### 4. Presets & Specific-Car Persistence

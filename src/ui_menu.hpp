@@ -53,14 +53,37 @@ private:
         Count      = 6
     };
 
+    enum class Submenu : uint8_t {
+        None            = 0,
+        BasicSusp       = 1,
+        BasicWheels     = 2,
+        BasicStance     = 3,
+        AdvSuspHeight   = 4,
+        AdvSuspPhysics  = 5,
+        AdvWheelsDims   = 7,
+        AdvWheelsBrakes = 8,
+        AdvStanceTrack  = 9,
+        AdvStanceCamber = 10,
+        AdvPresetsBuilt = 11,
+        AdvPresetsCar   = 12,
+        AdvPresetsModel = 13,
+        AdvPresetsSlots = 14,
+        SettingsLook    = 15,
+        SettingsBinds   = 16,
+        SettingsBehav   = 17
+    };
+
     void handle_action_up();
     void handle_action_down();
     void handle_action_adjust(int dir, bool fine, bool coarse);
     void handle_action_accept();
+    void handle_action_back();
     void handle_action_reset_item();
     void handle_tab_delta(int delta);
     void handle_toggle_ui_mode();
-    int  current_tab_item_count() const;
+    void enter_submenu(Submenu sub);
+    void exit_submenu();
+    void clamp_selection_to_interactive();
 
     void pad_thread_main();
     void process_gamepad_state(double dt_seconds, uint64_t packed);
@@ -78,8 +101,10 @@ private:
     Tab      tab_           = Tab::Suspension;
     int      basic_tab_     = 0; // 0 = Quick Tune, 1 = Settings
     int      basic_preset_  = 0;
-    int      selected_row_    = 0;
-    int      scroll_offset_   = 0;
+    Submenu  submenu_       = Submenu::None;
+    int      parent_row_    = 0;
+    int      selected_row_  = 0;
+    int      scroll_offset_ = 0;
     bool     capturing_hotkey_= false;
     bool     capturing_pad_   = false;
     bool     pad_capture_armed_ = false;
