@@ -128,6 +128,7 @@ overlay_mode = external
 auto_apply_cars = true
 auto_apply_models = true
 lock_sidewall = true
+auto_match_damping = true
 lock_controls = true
 ```
 
@@ -151,10 +152,10 @@ VIStancer subscribes to three VISE host events:
 
 - **Menu doesn't appear when pressing `Ctrl + [`:**
   1. Confirm VISE is enabled in VODKA (**Mods → VISE**). If you play in exclusive fullscreen or with ReShade, try setting `overlay_mode = vise_hud` in `plugins\VIStancer.ini` (and ensure `enable_overlay = true` in `vise.ini`).
-  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.3.2 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
+  2. Open `vise.log` in your VODKA folder and look for `[VIStancer] Loaded v1.5.0 by Bepsi` and `multi-plugin WH_KEYBOARD_LL input ready`.
   3. Make sure no older `VStancerVI.asi` remains alongside `VIStancer.asi`.
 - **"Build mismatch" in `INFO` / `vise.log`:**
-  - VIStancer verifies all 12 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.
+  - VIStancer verifies all 18 GTA VI `1.0.2.1` function prologues before touching any game memory so it will never crash on an unsupported game update.
 - **Want to verify your download?**
   - Compare `VIStancer.asi` against `SHA256SUMS.txt` using `certutil -hashfile plugins\VIStancer.asi SHA256`.
 
@@ -163,7 +164,7 @@ VIStancer subscribes to three VISE host events:
 ## Credits & Disclaimer
 
 - **Author:** **Bepsi** ([GitHub](https://github.com/Bepsiii) | [LibertyCity](https://libertycity.net/user/Bepsi/))
-- **Official Downloads:** Hosted exclusively on **GitHub**, **GTA6-Mods**, and **LibertyCity**. Unauthorized reuploads or mirrors on third-party websites are not permitted.
+- **Official Downloads:** Hosted exclusively on **GitHub**, **GTA6-Mods**, **LibertyCity**, and the authorized **[Launcher VI Workshop](https://vi.ramirinko.top/workshop/community.vistancer/?lang=en)** mirror ([Launcher VI](https://github.com/YunxiRamito/LauncherVI)). Unauthorized reuploads or mirrors on other third-party websites are not permitted.
 - **Built for:** VI Script Extender (VISE) & VODKA
 - **Disclaimer:** VIStancer is an independent project by **Bepsi** and is **not affiliated with, endorsed by, or associated with the original VStancer team** or Rockstar Games.
 - **License:** MIT License (see `LICENSE.txt`).
